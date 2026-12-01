@@ -12,7 +12,12 @@ FileResult copyPathControlled(const QString& source, const QString& destination,
                              const std::atomic_bool& cancelled,
                              const TransferProgress& progress = {});
 bool createFileShortcut(const QString& source, const QString& destination, QString* error = nullptr);
-struct TransferSummary { int completed = 0; QStringList errors; bool cancelled = false; };
+struct TransferSummary {
+    int completed = 0;
+    QStringList errors; // Unresolved failures after the latest attempt.
+    bool cancelled = false;
+    QStringList attemptErrors; // All attempts, including errors recovered by retry.
+};
 TransferSummary transferFiles(Store& store, const QStringList& sources, const QString& directory,
                               bool move, QWidget* parent);
 }

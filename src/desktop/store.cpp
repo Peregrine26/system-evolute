@@ -163,6 +163,9 @@ bool Store::putWidget(const QJsonObject& widget, QString* error) {
     auto list = widgets();
     for (int i = 0; i < list.size(); ++i) {
         if (list[i].toObject()["id"] == widget["id"]) {
+            // Resize/destruction callbacks often persist an unchanged frame.
+            // Keep explicit save() semantics, but avoid rewriting JSON/.bak here.
+            if (list[i].toObject() == widget) return true;
             list[i] = widget;
             auto next = state_; next["widgets"] = list;
             return commit(next, error);
@@ -237,7 +240,7 @@ QJsonValue rewritePaths(const QJsonValue& value, const QMap<QString, QString>& p
         if (exact != paths.cend()) return exact.value();
         // Only complete file URLs are replaced; an attachment named a.txt must
         // never rewrite a different link named a.txt2.
-        static const QRegularExpression links(QStringLiteral("file:[^\\s)<>]+"));
+        static const QRegularExpression links(QStringLiteral("(?<![\\p{L}\\p{N}_:/+.-])file:[^\\s)<>]+"), QRegularExpression::CaseInsensitiveOption);
         struct Edit { int position; int count; QString text; };
         QList<Edit> edits; auto matches = links.globalMatch(text);
         while (matches.hasNext()) {

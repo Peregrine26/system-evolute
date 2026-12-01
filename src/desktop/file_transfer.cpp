@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QMap>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QMessageBox>
@@ -167,6 +168,7 @@ TransferSummary transferFiles(Store& store, const QStringList& sources, const QS
     TransferSummary summary;
     if (sources.isEmpty() || !QFileInfo(directory).isDir()) return summary;
     QStringList pending = sources;
+    QMap<QString, QString> unresolved;
     do {
         auto cancelled = std::make_shared<std::atomic_bool>(false);
         struct Progress { QMutex mutex; qint64 done = 0, total = 0; QString path; };
@@ -196,14 +198,17 @@ TransferSummary transferFiles(Store& store, const QStringList& sources, const QS
         dialog.exec();
         // A cancel keeps the dialog alive until the worker acknowledges it.
         if (!watcher.isFinished()) { *cancelled = true; watcher.waitForFinished(); }
-        timer.stop(); QStringList failed; summary.errors.clear();
+        timer.stop(); QStringList failed;
         for (const auto& result : watcher.result()) {
-            if (result.second.ok) { ++summary.completed; if (move) recordMove(store, result.first, result.second.destination); }
-            else { failed << result.first; summary.errors << QFileInfo(result.first).fileName() + ": " + result.second.error; }
+            if (result.second.ok) { ++summary.completed; unresolved.remove(result.first); if (move) recordMove(store, result.first, result.second.destination); }
+            else { failed << result.first; const auto error = QFileInfo(result.first).fileName() + ": " + result.second.error; unresolved[result.first] = error; summary.attemptErrors << error; }
         }
+        summary.errors = unresolved.values();
         summary.cancelled = *cancelled;
         if (summary.cancelled || failed.isEmpty()) break;
-        if (QMessageBox::warning(parent, QCoreApplication::translate("CrossDesk", "部分文件未传输"), summary.errors.join('\n'), QMessageBox::Retry | QMessageBox::Close) != QMessageBox::Retry) break;
+        QMessageBox report(QMessageBox::Warning, QCoreApplication::translate("CrossDesk", "部分文件未传输"), summary.errors.join('\n'), QMessageBox::Retry | QMessageBox::Close, parent);
+        report.setDetailedText(summary.attemptErrors.join('\n'));
+        if (report.exec() != QMessageBox::Retry) break;
         pending = failed;
     } while (true);
     return summary;

@@ -78,12 +78,15 @@ bool systemFileMenu(const QString& path, std::uintptr_t owner, const QPoint& pos
                                                      point.x, point.y, 0, window, nullptr);
                 success = true; // Dismissing a valid menu is not an error.
                 if (command) {
-                    CMINVOKECOMMANDINFO invoke{};
+                    CMINVOKECOMMANDINFOEX invoke{};
                     invoke.cbSize = sizeof(invoke);
+                    invoke.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE;
                     invoke.hwnd = window;
                     invoke.lpVerb = MAKEINTRESOURCEA(command - 1);
+                    invoke.lpVerbW = MAKEINTRESOURCEW(command - 1);
+                    invoke.ptInvoke = point;
                     invoke.nShow = SW_SHOWNORMAL;
-                    success = SUCCEEDED(context->InvokeCommand(&invoke));
+                    success = SUCCEEDED(context->InvokeCommand(reinterpret_cast<CMINVOKECOMMANDINFO*>(&invoke)));
                 }
             }
             if (menu) DestroyMenu(menu);

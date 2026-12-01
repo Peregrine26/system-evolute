@@ -10,6 +10,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QHeaderView>
 #include <QScrollBar>
@@ -312,17 +313,27 @@ struct WindowOverview::Impl {
         const auto frozen = *plan; mode = Mode::Submitting; updateUi();
         auto execution = LayoutExecutor(api).submit(frozen.targets);
         if (!execution.submitted) { mode = Mode::Overview; plan.reset(); preview->clear(); rescan(); status->setText(ui("选择已失效或扫描未完成，请刷新重试")); return; }
-        QTimer::singleShot(180, &owner, [this, execution]() mutable {
-            LayoutExecutor(api).observe(execution); QStringList reports;
-            for (int i = 0; i < 2; ++i) {
-                const auto& report = execution.windows[i];
-                reports << ui("窗口 %1：%2").arg(i + 1).arg(report.observation == MoveObservation::Reached ? ui("已达到目标")
-                    : report.observation == MoveObservation::ScanIncomplete ? ui("扫描未完成，状态未知")
-                    : report.observation == MoveObservation::Missing ? ui("窗口已失效")
-                    : report.request.status == WindowOperationStatus::Rejected ? ui("Windows 未接受调整请求，请查看实际位置") : ui("未达到目标，可能不支持调整大小"));
-            }
-            mode = Mode::Overview; plan.reset(); preview->clear(); rescan(); status->setText(reports.join(ui("；"))); updateUi(); animate();
-        });
+        QElapsedTimer elapsed; elapsed.start();
+        QTimer::singleShot(40, &owner, [this, execution, elapsed] { observeExecution(execution, elapsed); });
+    }
+    void observeExecution(LayoutExecution execution, QElapsedTimer elapsed) {
+        LayoutExecutor(api).observe(execution);
+        bool pending = false;
+        for (const auto& report : execution.windows) pending |= report.observation != MoveObservation::Reached
+            && report.observation != MoveObservation::Missing && report.request.status != WindowOperationStatus::Rejected;
+        if (pending && elapsed.elapsed() < 1500) {
+            QTimer::singleShot(40, &owner, [this, execution, elapsed] { observeExecution(execution, elapsed); });
+            return;
+        }
+        QStringList reports;
+        for (int i = 0; i < 2; ++i) {
+            const auto& report = execution.windows[i];
+            reports << ui("窗口 %1：%2").arg(i + 1).arg(report.observation == MoveObservation::Reached ? ui("已达到目标")
+                : report.observation == MoveObservation::ScanIncomplete ? ui("扫描未完成，状态未知")
+                : report.observation == MoveObservation::Missing ? ui("窗口已失效")
+                : report.request.status == WindowOperationStatus::Rejected ? ui("Windows 未接受调整请求，请查看实际位置") : ui("未达到目标，可能不支持调整大小"));
+        }
+        mode = Mode::Overview; plan.reset(); preview->clear(); rescan(); status->setText(reports.join(ui("；"))); updateUi(); animate();
     }
 };
 

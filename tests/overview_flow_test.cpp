@@ -9,6 +9,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QThread>
+#include <QTimer>
 #include <QTreeWidget>
 #include <iostream>
 
@@ -18,6 +19,8 @@ class FakeApi final : public WindowApiAdapter {
 public:
     mutable std::vector<WindowInfo> windows;
     mutable int moves = 0, activations = 0;
+    bool delayed = false;
+    mutable std::vector<std::pair<NativeWindowHandle, WindowBounds>> pending;
     bool complete = true;
     WindowBounds work{100, 50, 1101, 850};
     FakeApi() {
@@ -41,7 +44,9 @@ public:
     WindowOperationResult show_window_without_activation(NativeWindowHandle) const override { return {}; }
     WindowOperationResult activate_window(NativeWindowHandle) const override { ++activations; return {WindowOperationStatus::ReachedTarget, 0}; }
     WindowOperationResult set_window_bounds(NativeWindowHandle handle, const WindowBounds& bounds) const override {
-        ++moves; for (auto& window : windows) if (window.native_handle == handle) window.bounds = bounds;
+        ++moves;
+        if (delayed) { pending.push_back({handle, bounds}); return {WindowOperationStatus::RequestedUnconfirmed, 0}; }
+        for (auto& window : windows) if (window.native_handle == handle) window.bounds = bounds;
         return {WindowOperationStatus::ReachedTarget, 0};
     }
 };
@@ -49,6 +54,11 @@ void drain(int milliseconds = 0) {
     QElapsedTimer timer; timer.start(); do { QApplication::processEvents(); if (milliseconds) QThread::msleep(2); } while (timer.elapsed() < milliseconds);
 }
 bool equal(const WindowBounds& a, const WindowBounds& b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
+bool until(const std::function<bool()>& ready) {
+    QElapsedTimer elapsed; elapsed.start();
+    while (!ready() && elapsed.elapsed() < 5000) drain(2);
+    return ready();
+}
 int main(int argc, char** argv) {
     QApplication app(argc, argv); bool ok = true;
     auto check = [&](bool value, const char* message) { if (!value) { ok = false; std::cerr << message << '\n'; } };
@@ -109,7 +119,11 @@ int main(int argc, char** argv) {
     api.work.right--; selectTwo(); preview->click(); drain(); api.complete = false;
     confirm->click(); drain();
     check(api.moves == 0 && window.property("layoutMode").toString() == "preview", "incomplete scan moved windows or discarded safe preview");
-    api.complete = true; confirm->click(); confirm->click(); drain(250);
+    api.complete = true; api.delayed = true;
+    confirm->click(); confirm->click();
+    QTimer::singleShot(350, &window, [&] { for (const auto& move : api.pending) for (auto& w : api.windows) if (w.native_handle == move.first) w.bounds = move.second; api.pending.clear(); });
+    check(until([&] { return window.property("layoutMode").toString() == "overview"; }), "delayed placement did not finish within its observation budget");
+    api.delayed = false;
     check(api.moves == 2 && window.property("layoutMode").toString() == "overview", "duplicate confirm bypassed submission lock");
     check(equal(api.windows[0].bounds, equalPlan.plan.targets[0].bounds) && equal(api.windows[1].bounds, equalPlan.plan.targets[1].bounds), "executed bounds differed from preview");
     list->clearSelection(); list->topLevelItem(0)->setSelected(true); list->topLevelItem(1)->setSelected(true); preview->click(); drain();

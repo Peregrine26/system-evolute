@@ -237,7 +237,7 @@ private:
 
 class MusicPage final : public QWidget {
 public:
-    MusicPage(Store& store, QString id, Notify notify) : store_(store), id_(std::move(id)), notify_(std::move(notify)) {
+    MusicPage(Store& store, QString id, Notify notify, MediaSessionBackend backend) : store_(store), id_(std::move(id)), notify_(std::move(notify)), backend_(std::move(backend)) {
         setObjectName("musicPage"); auto* layout = new QVBoxLayout(this);
         sessions_ = new QComboBox; sessions_->setObjectName("mediaSessions"); sessions_->addItem(QCoreApplication::translate("CrossDesk", "跟随系统当前播放器"), ""); layout->addWidget(sessions_);
         auto* options = new QHBoxLayout; mode_ = new QComboBox; mode_->addItems({QCoreApplication::translate("CrossDesk", "封面"), QCoreApplication::translate("CrossDesk", "控制"), QCoreApplication::translate("CrossDesk", "唱片"), QCoreApplication::translate("CrossDesk", "紧凑")});
@@ -254,7 +254,11 @@ public:
         auto* volumeRow = new QHBoxLayout; volumeRow->addWidget(new QLabel(QCoreApplication::translate("CrossDesk", "系统音量"))); volume_ = new QSlider(Qt::Horizontal); volume_->setRange(0, 100); volumeRow->addWidget(volume_); layout->addLayout(volumeRow);
         status_ = new QLabel; status_->setObjectName("mediaStatus"); status_->setWordWrap(true); layout->addWidget(status_);
         const auto savedSession = store_.widget(id_)["data"].toObject()["musicSession"].toString(); selected_ = savedSession;
-        connect(sessions_, &QComboBox::currentIndexChanged, this, [this] { selected_ = sessions_->currentData().toString(); trackKey_.clear(); putData(store_, id_, {{"musicSession", selected_}}); refresh(); });
+        connect(sessions_, &QComboBox::currentIndexChanged, this, [this] {
+            selected_ = sessions_->currentData().toString(); trackKey_.clear(); current_ = {}; pixmap_ = {};
+            metadata_->setText(QCoreApplication::translate("CrossDesk", "正在读取媒体会话…")); status_->clear(); renderCover(); updateControls();
+            putData(store_, id_, {{"musicSession", selected_}}); refresh();
+        });
         connect(mode_, &QComboBox::currentIndexChanged, this, [this] { putData(store_, id_, {{"musicLayout", mode_->currentIndex()}}); renderCover(); });
         connect(ambient_, &QCheckBox::toggled, this, [this] { putData(store_, id_, {{"musicAmbient", ambient_->isChecked()}}); renderCover(); });
         connect(position_, &QSlider::sliderReleased, this, [this] {
@@ -306,16 +310,18 @@ private:
             if (!volume_->isSliderDown()) { const auto volume = systemVolume(); volume_->setEnabled(volume >= 0); volume_->setValue(qMax(0, volume)); }
             updateControls();
         });
-        watcher->setFuture(QtConcurrent::run([selected, previous] { return readMediaSession(selected, previous); }));
+        const auto read = backend_.read;
+        watcher->setFuture(QtConcurrent::run([selected, previous, read] { return read(selected, previous); }));
     }
     void control(const QString& action, qint64 value = 0) {
         if (actionBusy_ || !current_.available) return; actionBusy_ = true; updateControls();
-        const auto selected = current_.source; auto* watcher = new QFutureWatcher<QString>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        const auto selected = current_.source; const auto selection = selected_; auto* watcher = new QFutureWatcher<QString>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, selection] {
             const auto error = watcher->result(); watcher->deleteLater(); actionBusy_ = false;
-            if (!error.isEmpty()) { status_->setText(error); notify_(error); } updateControls(); refresh();
+            if (selection == selected_ && !error.isEmpty()) { status_->setText(error); notify_(error); } updateControls(); refresh();
         });
-        watcher->setFuture(QtConcurrent::run([selected, action, value] { QString error; controlMediaSession(selected, action, value, &error); return error; }));
+        const auto command = backend_.control;
+        watcher->setFuture(QtConcurrent::run([selected, action, value, command] { QString error; command(selected, action, value, &error); return error; }));
     }
     void renderCover() {
         const bool visible = mode_->currentIndex() == 0 || mode_->currentIndex() == 2; cover_->setVisible(visible);
@@ -334,16 +340,16 @@ private:
             setStyleSheet(QString("#musicPage { background:%1; } #musicPage QLabel {background:transparent;}").arg(color.name(QColor::HexArgb)));
         } else setStyleSheet({});
     }
-    Store& store_; QString id_; Notify notify_; QComboBox* sessions_; QComboBox* mode_; QCheckBox* ambient_; QLabel* cover_; QLabel* metadata_; QLabel* time_; QLabel* status_;
+    Store& store_; QString id_; Notify notify_; MediaSessionBackend backend_; QComboBox* sessions_; QComboBox* mode_; QCheckBox* ambient_; QLabel* cover_; QLabel* metadata_; QLabel* time_; QLabel* status_;
     QSlider* position_; QSlider* volume_; QPushButton* previous_; QPushButton* next_; QPushButton* play_; QCheckBox* shuffle_; QComboBox* repeat_;
     QTimer poll_, artTimer_, cacheTimer_; QDateTime hiddenAt_; bool busy_ = false, actionBusy_ = false; QString selected_, trackKey_; MediaSnapshot current_; QPixmap pixmap_; int angle_ = 0;
 };
 }
-QWidget* createUtilityPage(Store& store, const QString& id, const Notify& notify) {
+QWidget* createUtilityPage(Store& store, const QString& id, const Notify& notify, MediaSessionBackend backend) {
     const auto kind = store.widget(id)["kind"].toString();
     if (kind == "weather") return new WeatherPage(store, id);
     if (kind == "clock") return new ClockPage(store, id);
-    if (kind == "music") return new MusicPage(store, id, notify);
+    if (kind == "music") return new MusicPage(store, id, notify, std::move(backend));
     return new QWidget;
 }
 }

@@ -22,6 +22,7 @@ if(CROSSDESK_BUILD_GUI)
         src/desktop/search.cpp src/desktop/search_page.cpp
         src/desktop/appearance.cpp src/desktop/language.cpp
         src/desktop/widget_layout.cpp
+        src/desktop/single_instance.h src/desktop/single_instance.cpp
         src/ui/window_item.h src/ui/window_cards.h src/ui/window_cards.cpp
         src/ui/preview_widgets.h src/ui/preview_widgets.cpp
         src/desktop/utility_pages.cpp src/desktop/utility_data.cpp
@@ -62,7 +63,7 @@ if(CROSSDESK_BUILD_GUI)
             add_test(NAME ${feature}_features_test COMMAND crossdesk_${feature}_features_test)
             set_tests_properties(${feature}_features_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CROSSDESK_OFFLINE=1" TIMEOUT 30)
         endforeach()
-        foreach(policy widget_layout backup_policy navigation)
+        foreach(policy widget_layout backup_policy navigation media_async single_instance)
             add_executable(crossdesk_${policy}_test tests/${policy}_test.cpp)
             target_link_libraries(crossdesk_${policy}_test PRIVATE crossdesk_desktop)
             if(MSVC)

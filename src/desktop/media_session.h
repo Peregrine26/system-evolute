@@ -2,6 +2,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <functional>
 namespace crossdesk::desktop {
 struct MediaSessionName { QString id; QString label; };
 struct MediaSnapshot {
@@ -17,4 +18,8 @@ struct MediaSnapshot {
 // All functions run on a worker thread and return value objects, never WinRT handles.
 MediaSnapshot readMediaSession(const QString& selected = {}, const QString& previousTrack = {});
 bool controlMediaSession(const QString& selected, const QString& action, qint64 value, QString* error);
+struct MediaSessionBackend {
+    std::function<MediaSnapshot(const QString&, const QString&)> read = readMediaSession;
+    std::function<bool(const QString&, const QString&, qint64, QString*)> control = controlMediaSession;
+};
 }

@@ -105,7 +105,9 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 2; ++i) { WindowBounds actual; ok &= api.get_window_bounds(selected[i].handle, actual) && same(actual, plan.plan.sources[i]); }
     const auto position = app.arguments().indexOf("--screenshot");
     if (position >= 0 && position + 1 < app.arguments().size()) { overview.screen()->grabWindow(overview.winId()).save(app.arguments()[position + 1]); drain(1800); }
-    overview.findChild<QPushButton*>("confirmLayout")->click(); drain(450);
+    overview.findChild<QPushButton*>("confirmLayout")->click();
+    QElapsedTimer confirmation; confirmation.start();
+    while (overview.property("layoutMode").toString() != "overview" && confirmation.elapsed() < 5000) drain(10);
     for (int i = 0; i < 2; ++i) { WindowBounds actual; ok &= api.get_window_bounds(selected[i].handle, actual) && same(actual, plan.plan.targets[i].bounds); }
     ok &= overview.property("layoutMode").toString() == "overview";
     std::cout << "Isolated workflow: " << (ok ? "passed (live cards/main preview; two live layout panes; no moves before confirm; both targets reached)" : "failed (see diagnostics)") << '\n';

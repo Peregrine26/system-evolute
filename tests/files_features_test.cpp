@@ -14,6 +14,7 @@
 #include <QSortFilterProxyModel>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QMessageBox>
 #include <iostream>
 #include <memory>
 using namespace crossdesk::desktop;
@@ -43,6 +44,11 @@ int main(int argc, char** argv) {
     Store store(root.path() + "/profile"); ok &= store.load();
     const auto id = store.addWidget("folder", "files", {{"path", folder}, {"sort", 4}, {"iconSize", 72},
         {"orders", QJsonObject{{folder, QJsonArray{"beta.txt", "alpha.txt", "image.png", "child"}}}}});
+    QFile backup(store.directory() + "/workspace.json.bak"); backup.open(QIODevice::ReadOnly); const auto priorBackup = backup.readAll(); backup.close();
+    int changes = 0; const auto connection = QObject::connect(&store, &Store::changed, &app, [&] { ++changes; });
+    ok &= expect(store.putWidget(store.widget(id)) && changes == 0, "unchanged geometry caused a persistence notification");
+    QObject::disconnect(connection); backup.open(QIODevice::ReadOnly);
+    ok &= expect(backup.readAll() == priorBackup, "unchanged geometry rewrote the backup"); backup.close();
     std::unique_ptr<QWidget> page(createFolderPage(store, id, [](const QString&) {}));
     auto* view = page->findChild<QListView*>("folderView");
     auto* model = page->findChild<QFileSystemModel*>("folderFileModel");
@@ -58,5 +64,14 @@ int main(int argc, char** argv) {
     const auto target = root.path() + "/batch"; QDir().mkpath(target);
     const auto summary = transferFiles(store, {folder + "/alpha.txt", folder + "/beta.txt"}, target, false, nullptr);
     ok &= expect(summary.completed == 2 && summary.errors.isEmpty() && !summary.cancelled && QFile::exists(target + "/alpha.txt"), "background transfer dialog failed");
+    const auto missing = root.path() + "/retry.txt"; bool retried = false; QTimer retry;
+    QObject::connect(&retry, &QTimer::timeout, &app, [&] {
+        for (auto* widget : QApplication::topLevelWidgets()) if (auto* report = qobject_cast<QMessageBox*>(widget); report && report->isVisible()) {
+            retried = true; QFile file(missing); file.open(QIODevice::WriteOnly); file.write("recovered source"); file.close();
+            report->done(QMessageBox::Retry);
+        }
+    }); retry.start(5);
+    const auto recovered = transferFiles(store, {missing}, target, false, nullptr); retry.stop();
+    ok &= expect(retried && recovered.completed == 1 && recovered.errors.isEmpty() && recovered.attemptErrors.size() == 1 && QFile::exists(target + "/retry.txt"), "retry lost earlier errors or reported a recovered failure as unresolved");
     return ok ? 0 : 1;
 }

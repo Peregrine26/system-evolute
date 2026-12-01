@@ -33,7 +33,8 @@ int main(int argc, char** argv) {
     write(source.directory() + "/attachments/orphan.bin", QByteArray(17 * 1024 * 1024, 'x'));
     source.setRecords("todos", {QJsonObject{{"id", taskId}, {"title", "task"}, {"notes", "task body"}, {"done", false},
         {"attachments", QJsonArray{asset, external}}}});
-    source.setRecords("notes", {QJsonObject{{"id", noteId}, {"title", "note"}, {"body", "[real](" + QUrl::fromLocalFile(asset).toString() + ")\n[prefix](" + QUrl::fromLocalFile(similar).toString() + ")"}}});
+    const auto assetUrl = QUrl::fromLocalFile(asset).toString();
+    source.setRecords("notes", {QJsonObject{{"id", noteId}, {"title", "note"}, {"body", "[real](" + assetUrl + ")\n[prefix](" + QUrl::fromLocalFile(similar).toString() + ")\nx" + assetUrl + "\npro" + assetUrl + QString::fromUtf8("\n文") + assetUrl}}});
     const auto archive = root.path() + "/backup.json"; QString error;
     check(source.exportBackup(archive, &error), "referenced-only backup failed due to orphan size");
     if (!ok) { std::cerr << error.toStdString() << '\n'; return 1; }
@@ -50,6 +51,7 @@ int main(int argc, char** argv) {
     check(restoredPath != asset && read(restoredPath) == "managed bytes" && restoredTask["attachments"].toArray()[1] == external, "managed/external attachment rebase incorrect");
     const auto restoredBody = target.records("notes").first().toObject()["body"].toString();
     check(restoredBody.contains(QUrl::fromLocalFile(restoredPath).toString(QUrl::FullyEncoded)) && restoredBody.contains(QUrl::fromLocalFile(similar).toString()), "file URL prefix replacement damaged unrelated link");
+    check(restoredBody.contains("x" + assetUrl) && restoredBody.contains("pro" + assetUrl) && restoredBody.contains(QString::fromUtf8("文") + assetUrl), "restore rewrote file: embedded in another word or URI scheme");
 
     const auto widgetsBeforeMerge = target.widgets();
     target.setRecords("operations", {QJsonObject{{"source", "local-a"}, {"destination", "local-b"}}}); const auto history = target.records("operations");

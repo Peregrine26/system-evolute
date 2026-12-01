@@ -6,6 +6,7 @@
 {"单击左侧卡片查看主窗口；Ctrl+单击选择第二个，预览后确认排列。Enter 定位。", "Click a card for the main preview; Ctrl-click a second to preview and confirm a layout. Enter activates."},
 {"单击查看，Ctrl+单击选第二个窗口；Enter 定位，Ctrl+Enter 预览排列", "Click to preview, Ctrl-click to select a second window; Enter activates, Ctrl+Enter previews the layout"},
 {"没有可预览的窗口", "No windows to preview"},
+{"系统无法将此目录移到回收站，请在文件管理器中处理：%1", "The system could not recycle this folder. Use the file manager: %1"},
 {"（无标题窗口）", "(Untitled window)"}, {"（无标题）", "(Untitled)"}, {"左", "Left"}, {"右", "Right"}, {"没有可管理的窗口", "No manageable windows"},
 {"关闭面板时后台运行，保留格子和提醒", "Keep widgets and reminders running when a panel closes"},
 {"取消勾选后，关闭任一主面板将退出全部工具；无系统托盘时也会退出。", "When unchecked, closing either main panel quits all tools. Closing also quits when no system tray is available."},

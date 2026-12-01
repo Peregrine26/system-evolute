@@ -185,7 +185,9 @@ private:
     }
     void trash(const QStringList& files) {
         if (files.isEmpty() || QMessageBox::question(this, QCoreApplication::translate("CrossDesk", "移到回收站"), QCoreApplication::translate("CrossDesk", "将选中的 %1 个项目移到回收站？").arg(files.size())) != QMessageBox::Yes) return;
-        for (const auto& file : files) if (!QFile::moveToTrash(file)) notify_(QCoreApplication::translate("CrossDesk", "无法移到回收站：") + file);
+        for (const auto& file : files) if (!QFile::moveToTrash(file)) notify_(QFileInfo(file).isDir()
+            ? QCoreApplication::translate("CrossDesk", "系统无法将此目录移到回收站，请在文件管理器中处理：%1").arg(file)
+            : QCoreApplication::translate("CrossDesk", "无法移到回收站：") + file);
     }
     void moveOrder(QListView* view, int offset) {
         if (selected(view).size() != 1 || view != view_) return;

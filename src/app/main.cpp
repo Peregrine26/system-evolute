@@ -2,6 +2,7 @@
 #include "desktop/store.h"
 #include "desktop/workbench.h"
 #include "desktop/language.h"
+#include "desktop/single_instance.h"
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
@@ -47,12 +48,10 @@ int main(int argc, char* argv[]) {
 #endif
     const auto instanceName = "CrossDesk-" + QCryptographicHash::hash(canonical.toUtf8(), QCryptographicHash::Sha256).toHex().left(24);
     QLockFile lock(directory + "/session.lock"); lock.setStaleLockTime(0);
-    if (!lock.tryLock(0)) {
-        QLocalSocket existing; existing.connectToServer(instanceName);
-        if (existing.waitForConnected(1000)) {
-            existing.write(parser.isSet("background") ? "background\n" : parser.isSet("desktop-tools") ? "tools\n" : "show\n");
-            existing.waitForBytesWritten(1000); return 0;
-        }
+    const auto start = crossdesk::desktop::claimOrForward(lock, instanceName,
+        parser.isSet("background") ? "background\n" : parser.isSet("desktop-tools") ? "tools\n" : "show\n");
+    if (start == crossdesk::desktop::InstanceStart::Forwarded) return 0;
+    if (start == crossdesk::desktop::InstanceStart::Busy) {
         if (!smoke) QMessageBox::information(nullptr, QStringLiteral("CrossDesk"), QStringLiteral("该工作区已有实例，正在启动或暂时无响应，请稍后重试。"));
         return 1;
     }

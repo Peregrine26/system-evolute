@@ -233,8 +233,11 @@ private:
         menu.addAction(QCoreApplication::translate("CrossDesk", "文件移到回收站"), this, [this, rows] {
             QStringList files; for (auto* row : rows) if (row->text(1) == "file" || row->text(1) == "folder") files << row->text(2);
             if (files.isEmpty() || QMessageBox::question(this, QCoreApplication::translate("CrossDesk", "确认回收"), QCoreApplication::translate("CrossDesk", "将 %1 个文件项目移到回收站？").arg(files.size())) != QMessageBox::Yes) return;
-            int failed = 0; for (const auto& file : files) if (!QFile::moveToTrash(file)) ++failed;
-            notify_(QCoreApplication::translate("CrossDesk", "已处理 %1 项，失败 %2 项").arg(files.size() - failed).arg(failed)); search();
+            int failed = 0; QStringList folders;
+            for (const auto& file : files) if (!QFile::moveToTrash(file)) { ++failed; if (QFileInfo(file).isDir()) folders << file; }
+            auto message = QCoreApplication::translate("CrossDesk", "已处理 %1 项，失败 %2 项").arg(files.size() - failed).arg(failed);
+            if (!folders.isEmpty()) message += '\n' + QCoreApplication::translate("CrossDesk", "系统无法将此目录移到回收站，请在文件管理器中处理：%1").arg(folders.join('\n'));
+            notify_(message); search();
         }); menu.exec(results_->viewport()->mapToGlobal(point));
     }
     Store& store_; std::function<void(const QString&)> notify_; QComboBox *history_, *filter_;
