@@ -443,7 +443,7 @@ int main(int argc, char* argv[]) {
     {
         struct Reversed : crossdesk::ui::FakeService {
             using FakeService::FakeService;
-            void arrangeWindows(WindowId left, WindowId right,
+            void arrangeWindows(crossdesk::ui::WindowId left, crossdesk::ui::WindowId right,
                                 const QRect& leftTarget, const QRect& rightTarget) override {
                 placeWindow(right, rightTarget);  // 故意先右后左
                 placeWindow(left, leftTarget);
