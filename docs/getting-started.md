@@ -1,6 +1,6 @@
 # 构建、运行与测试
 
-依赖：C++17 编译器、CMake 3.20+；构建 GUI 还需要 Qt 6.2+ Widgets。
+依赖：C++17 编译器、CMake 3.20+；构建 GUI 还需要 Qt 6.2+ Widgets、Network、Concurrent（均在 qtbase 中）。
 Windows 使用 Visual Studio 2022 C++ 工具链及匹配的 Qt Kit，或匹配 Qt 的
 MinGW Kit。CI 固定 Windows 2022 / MSVC 2022 / Qt 6.8.3。
 实现和实机证据见[仓库状态](repository-status.md)，协作规则见 [agent.md](../agent.md)。
@@ -9,7 +9,7 @@ MinGW Kit。CI 固定 Windows 2022 / MSVC 2022 / Qt 6.8.3。
 
 | 目标 | 用途 | 条件 |
 | --- | --- | --- |
-| `crossdesk` | 主线最小 Qt 窗口 | `CROSSDESK_BUILD_GUI=ON`，默认开启 |
+| `crossdesk` / `crossdesk_desktop` | 窗口总览与桌面工具、持久化和 Qt 组件 | `CROSSDESK_BUILD_GUI=ON`，默认开启；Windows 总览还需扫描器 |
 | `crossdesk_window_api` | 平台无关接口头文件 | 始终存在 |
 | `crossdesk_window_scanner_lib` | 扫描流程与布局执行器 | Windows，`CROSSDESK_BUILD_SCANNER=ON`，Windows 默认开启 |
 | `crossdesk_win32_backend` | Win32 查询、控制和桌面服务 | 同上 |
@@ -32,7 +32,7 @@ ctest --test-dir build-qt -C Debug -LE interactive-desktop --output-on-failure -
 ```
 
 运行前把 Qt Kit 的 `bin` 加入当前会话 PATH，或使用该 Kit 的 `windeployqt`
-部署。不要修改仓库里的路径适配某台电脑。启动主线骨架：
+部署。不要修改仓库里的路径适配某台电脑。启动窗口总览：
 
 ```powershell
 .\build-qt\Debug\crossdesk.exe
@@ -46,9 +46,11 @@ ctest --test-dir build-qt -C Debug -LE interactive-desktop --output-on-failure -
 .\scripts\build.ps1
 ```
 
-脚本只配置当前 PowerShell 的环境、使用独立 `build-local` 目录并检查每条命令
-退出码；不会下载工具或写系统 PATH。缺少工具时按错误安装匹配 Kit，或使用上面的
-MSVC 命令。[dev-env.ps1](../scripts/dev-env.ps1) 说明其预期目录结构。
+脚本只配置当前 PowerShell 的环境、使用 `build-desktop` 目录并检查每条命令
+退出码；中文工作区通过 ASCII 目录联接编译，不移动源文件。脚本不会下载工具或写系统 PATH。
+缺少工具时按错误安装匹配 Kit，或使用上面的 MSVC 命令。[dev-env.ps1](../scripts/dev-env.ps1)
+说明其预期目录结构。`-DesktopTests` 包含真实桌面测试；功能、数据目录与启动参数见
+[C++/Qt 桌面功能](qt-desktop-port.md)。
 
 ## Windows 无 Qt
 

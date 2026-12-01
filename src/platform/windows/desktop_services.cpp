@@ -4,6 +4,7 @@
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace crossdesk {
 namespace {
@@ -77,7 +78,8 @@ void WindowPreviews::refresh() {
 }
 std::vector<DesktopResult> WindowPreviews::replace(
     NativeWindowHandle destination, const std::vector<PreviewRequest>& requests) {
-    clear();
+    auto previous = std::move(impl_->entries);
+    impl_->entries.clear();
     std::vector<DesktopResult> results;
     const auto target = hwnd(destination);
     for (const auto& request : requests) {
@@ -96,8 +98,15 @@ std::vector<DesktopResult> WindowPreviews::replace(
             results.push_back({DesktopStatus::InvalidRectangle, 0});
             continue;
         }
+        DWORD process = 0;
+        const DWORD thread = GetWindowThreadProcessId(source, &process);
         HTHUMBNAIL thumbnail = nullptr;
-        HRESULT hr = DwmRegisterThumbnail(target, source, &thumbnail);
+        // Several slots may share a source (sidebar + main). Consume one live
+        // relationship per slot and preserve it across resize/scroll updates.
+        for (auto& entry : previous) if (entry.thumbnail && entry.source == source && entry.destination == target && entry.process == process && entry.thread == thread) {
+            thumbnail = std::exchange(entry.thumbnail, nullptr); break;
+        }
+        HRESULT hr = thumbnail ? S_OK : DwmRegisterThumbnail(target, source, &thumbnail);
         if (FAILED(hr)) { results.push_back(dwm_result(hr)); continue; }
         SIZE size{};
         hr = DwmQueryThumbnailSourceSize(thumbnail, &size);
@@ -121,12 +130,11 @@ std::vector<DesktopResult> WindowPreviews::replace(
         }
         if (FAILED(hr)) DwmUnregisterThumbnail(thumbnail);
         else {
-            DWORD process = 0;
-            const DWORD thread = GetWindowThreadProcessId(source, &process);
             impl_->entries.push_back({source, target, process, thread, thumbnail});
         }
         results.push_back(dwm_result(hr));
     }
+    for (const auto& entry : previous) if (entry.thumbnail) DwmUnregisterThumbnail(entry.thumbnail);
     return results;
 }
 } // namespace crossdesk

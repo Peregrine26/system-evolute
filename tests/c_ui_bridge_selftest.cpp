@@ -1,8 +1,8 @@
 // Optional compatibility fixture: compile against C's unchanged PR checkout.
 #include "platform/windows/qt_desktop_bridge.h"
-#include "ui/main_window.h"
-#include "ui/preview_widgets.h"
-#include "ui/window_cards.h"
+#include "main_window.h"
+#include "preview_widgets.h"
+#include "window_cards.h"
 
 #include <QApplication>
 #include <QElapsedTimer>

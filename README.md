@@ -3,10 +3,11 @@
 CrossDesk 是三人的 C++17 / Qt Widgets / CMake 桌面窗口管理课程项目。
 产品需求与待确认设计见[项目总览](docs/project-overview.md)，职责见[三人分工](docs/team-responsibilities.md)。
 
-`main` 提供 Qt 启动骨架、Windows 扫描与控制接口、布局执行器，以及原生/Qt
-双 DWM 预览实验。C 的总览已合入角色分支 `c`，A 的控件桥接和 B 的核心规则
-另行评审；各分支不能等同于主线已交付。实现、证据和未验收项统一见
-[仓库状态](docs/repository-status.md)。
+Windows 正常启动进入应用窗口总览：左侧竖排实时窗口卡片，右侧显示选中窗口的
+大预览。`Ctrl+Alt+M` 打开/收起总览；选两个窗口后先预览、再确认排列。
+文件格子、待办、随记及设置从“桌面工具”或托盘进入。功能与本机启动方法见
+[C++/Qt 桌面功能](docs/qt-desktop-port.md)，操作规则见[交互取舍](docs/interaction-decisions.md)。
+实现、分支集成情况和未验收项统一见[仓库状态](docs/repository-status.md)。
 
 - [构建、运行与测试](docs/getting-started.md)：依赖、CMake、Qt 和非桌面/桌面测试命令。
 - [Agent 与 PR 规范](agent.md)：独立工作区、提交、评审、接口边界及合并要求。
