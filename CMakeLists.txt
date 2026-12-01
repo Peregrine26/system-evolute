@@ -26,13 +26,15 @@ target_include_directories(crossdesk_window_api INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-# Core logic (B): filtering, selection validation and two-window layout.
+# Core logic (B): filtering, selection validation, two-window layout and the
+# workspace state model.
 # Pure C++17 on purpose - no Win32, no Qt - so it builds on every platform and
 # its tests run without a desktop.
 add_library(crossdesk_core STATIC
     src/core/window_filter.cpp
     src/core/window_layout.cpp
     src/core/window_selection.cpp
+    src/core/workspace.cpp
 )
 target_link_libraries(crossdesk_core PUBLIC crossdesk_window_api)
 
@@ -49,6 +51,13 @@ if(BUILD_TESTING)
         target_compile_options(crossdesk_core_tests PRIVATE /utf-8)
     endif()
     add_test(NAME core_tests COMMAND crossdesk_core_tests)
+
+    add_executable(crossdesk_workspace_tests tests/workspace_tests.cpp)
+    target_link_libraries(crossdesk_workspace_tests PRIVATE crossdesk_core)
+    if(MSVC)
+        target_compile_options(crossdesk_workspace_tests PRIVATE /utf-8)
+    endif()
+    add_test(NAME workspace_tests COMMAND crossdesk_workspace_tests)
 endif()
 
 if(CROSSDESK_BUILD_SCANNER)
