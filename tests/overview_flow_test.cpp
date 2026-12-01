@@ -1,9 +1,12 @@
 #include "desktop/window_overview.h"
 #include "window_layout.h"
+#include "ui/window_cards.h"
+#include "ui/preview_widgets.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QThread>
 #include <QTreeWidget>
@@ -69,10 +72,29 @@ int main(int argc, char** argv) {
     auto* ratio = window.findChild<QComboBox*>("layoutRatio"); auto* swap = window.findChild<QPushButton*>("swapLayoutWindows");
     check(list && preview && confirm && back && ratio && swap, "overview controls missing"); if (!ok) return 1;
     check(list->topLevelItemCount() == 3, "own PID filter removed external title or retained self");
+    auto* sidebar = window.findChild<QWidget*>("windowSidebar");
+    auto* mainPreview = window.findChild<QWidget*>("mainWindowPreview");
+    auto* canvas = window.findChild<crossdesk::ui::LayoutPreview*>("layoutPreview");
+    check(sidebar && mainPreview && canvas && sidebar->isVisible() && mainPreview->isVisible(), "sidebar or main preview missing");
+    if (!ok) return 1;
+    const bool sidebarLayout = sidebar->mapTo(&window, sidebar->rect().topRight()).x() <= mainPreview->mapTo(&window, QPoint()).x() && mainPreview->width() > sidebar->width();
+    if (!sidebarLayout) std::cerr << "overview/sidebar/main widths: " << window.width() << '/' << sidebar->width() << '/' << mainPreview->width() << "; sidebar/main x: " << sidebar->mapTo(&window, QPoint()).x() << '/' << mainPreview->mapTo(&window, QPoint()).x() << '\n';
+    check(sidebarLayout, "sidebar is not left of the larger main preview");
+    check(list->findChildren<crossdesk::ui::WindowCard*>().size() == 3 && canvas->paneCount() == 1, "cards and initial single-window preview missing");
+    const auto center = list->visualItemRect(list->topLevelItem(1)).center();
+    const auto global = list->viewport()->mapToGlobal(center);
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(center), QPointF(global), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(center), QPointF(global), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(list->viewport(), &press); QCoreApplication::sendEvent(list->viewport(), &release); drain();
+    auto panes = canvas->findChildren<crossdesk::ui::ThumbnailSlot*>();
+    check(canvas->paneCount() == 1 && panes.first()->windowId() == 2 && api.moves == 0 && api.activations == 0, "card selection did not switch the main preview without operating on the source");
+    list->clearSelection(); drain();
+    check(window.findChild<QLabel*>("emptyWindowPreview")->isVisible() && canvas->paneCount() == 0, "empty selection retained a stale main preview");
     auto selectTwo = [&] { list->clearSelection(); list->topLevelItem(0)->setSelected(true); list->topLevelItem(1)->setSelected(true); drain(); };
     selectTwo(); const auto original = api.windows[0].bounds;
     preview->click(); drain();
     check(window.property("layoutMode").toString() == "preview" && api.moves == 0 && !confirm->isHidden(), "first preview action moved windows");
+    check(sidebar->isVisible() && !list->isEnabled() && canvas->paneCount() == 2, "layout preview lost the sidebar or allowed the frozen selection to change");
     ratio->setCurrentIndex(1); swap->click(); drain();
     check(api.moves == 0, "ratio or swap changed external geometry before confirm");
     back->click(); drain();

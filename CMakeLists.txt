@@ -21,6 +21,8 @@ if(CROSSDESK_BUILD_GUI)
         src/desktop/search.cpp src/desktop/search_page.cpp
         src/desktop/appearance.cpp src/desktop/language.cpp
         src/desktop/widget_layout.cpp
+        src/ui/window_item.h src/ui/window_cards.h src/ui/window_cards.cpp
+        src/ui/preview_widgets.h src/ui/preview_widgets.cpp
         src/desktop/utility_pages.cpp src/desktop/utility_data.cpp
         src/desktop/workbench.h src/desktop/workbench.cpp
     )
@@ -181,6 +183,10 @@ if(WIN32 AND CROSSDESK_BUILD_GUI AND CROSSDESK_BUILD_SCANNER)
         add_test(NAME qt_bridge_lifecycle_test COMMAND crossdesk_qt_bridge_lifecycle_test)
         set_tests_properties(qt_bridge_lifecycle_test PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
+        add_executable(crossdesk_qt_preview_region_test tests/qt_preview_region_test.cpp)
+        target_link_libraries(crossdesk_qt_preview_region_test PRIVATE crossdesk_qt_platform)
+        add_test(NAME qt_preview_region_test COMMAND crossdesk_qt_preview_region_test)
+        set_tests_properties(qt_preview_region_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
         add_test(NAME qt_dwm_smoke COMMAND crossdesk_qt_dwm_demo --smoke)
         set_tests_properties(qt_dwm_smoke PROPERTIES
             LABELS "interactive-desktop" TIMEOUT 15)
