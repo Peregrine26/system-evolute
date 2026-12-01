@@ -9,12 +9,13 @@ WindowsWindowScanner::WindowsWindowScanner(const WindowApiAdapter& api)
 
 WindowScanResult WindowsWindowScanner::scan_with_status() const {
     WindowScanResult result;
-
-    result.complete = api_.enumerate_top_level_windows(
-        [this, &result](NativeWindowHandle window) {
+    bool queriesComplete = true;
+    const bool enumerated = api_.enumerate_top_level_windows(
+        [this, &result, &queriesComplete](NativeWindowHandle window) {
             if (!api_.is_manageable_window(window)) return true;
             WindowBounds bounds;
             if (!api_.get_window_bounds(window, bounds)) {
+                queriesComplete = false;
                 return true;
             }
 
@@ -33,7 +34,7 @@ WindowScanResult WindowsWindowScanner::scan_with_status() const {
             return true;
         }
     );
-
+    result.complete = enumerated && queriesComplete;
     return result;
 }
 

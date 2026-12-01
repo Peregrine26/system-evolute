@@ -1,4 +1,6 @@
 #include "window_layout.h"
+#include "core/window_layout.h"
+#include "core/window_selection.h"
 #include <algorithm>
 #include <limits>
 
@@ -6,12 +8,6 @@ namespace crossdesk {
 namespace {
 bool equal(const WindowBounds& a, const WindowBounds& b) {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
-}
-const WindowInfo* candidate(const WindowScanResult& scan, NativeWindowHandle handle, std::uint32_t own) {
-    const auto found = std::find_if(scan.windows.begin(), scan.windows.end(), [=](const auto& window) {
-        return window.native_handle == handle && window.visible && !window.title.empty() && window.process_id != own;
-    });
-    return found == scan.windows.end() ? nullptr : &*found;
 }
 }
 LayoutPlanResult planTwoWindows(const WindowScanResult& scan, const std::array<WindowIdentity, 2>& selected,
@@ -25,17 +21,21 @@ LayoutPlanResult planTwoWindows(const WindowScanResult& scan, const std::array<W
     if (width < 14 || width > std::numeric_limits<int>::max() || height <= 0 || height > std::numeric_limits<int>::max()) {
         result.error = LayoutPlanError::InvalidWorkArea; return result;
     }
+    const auto picked = validateSelection(scan, selected[0].handle, selected[1].handle);
+    if (!picked.ok()) { result.error = LayoutPlanError::WindowMissing; return result; }
+    const std::array<const WindowInfo*, 2> windows{{&picked.first, &picked.second}};
     for (int i = 0; i < 2; ++i) {
-        const auto* window = candidate(scan, selected[i].handle, own);
-        if (!window) { result.error = LayoutPlanError::WindowMissing; return result; }
+        const auto* window = windows[i];
+        if (window->process_id == own) { result.error = LayoutPlanError::WindowMissing; return result; }
         if (window->process_id != selected[i].process_id) { result.error = LayoutPlanError::IdentityChanged; return result; }
         result.plan.sources[i] = window->bounds;
         result.plan.targets[i].window = selected[i].handle;
         result.plan.targets[i].process_id = selected[i].process_id;
     }
-    const int left = int((width - 12) * (mode == TwoWindowMode::MainLeft ? 60 : 50) / 100);
-    result.plan.targets[0].bounds = {work.left, work.top, work.left + left, work.bottom};
-    result.plan.targets[1].bounds = {work.left + left + 12, work.top, work.right, work.bottom};
+    const auto layout = computeLayout(work, mode == TwoWindowMode::MainLeft ? LayoutMode::Primary6040 : LayoutMode::Equal5050);
+    if (!layout.ok()) { result.error = LayoutPlanError::InvalidWorkArea; return result; }
+    result.plan.targets[0].bounds = layout.left;
+    result.plan.targets[1].bounds = layout.right;
     result.plan.mode = mode; result.plan.work_area = work;
     result.error = LayoutPlanError::None;
     return result;
