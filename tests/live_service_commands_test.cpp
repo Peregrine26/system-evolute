@@ -153,46 +153,53 @@ int main(int argc, char** argv) {
         check(until([&] { return matches(pending.window, target); }), "detached worker did not finish safely");
     }
     // ---- M3 批量摆位：两窗一次排好，都在同一个工作线程里顺序执行 ----
+    // 注意：不能用上面的 fixture —— "closed target" 用例已经把它销毁了，
+    // 复用死 HWND 只会得到两条与实现无关的失败。每个用例都开全新的 Fixture。
     results.clear();
     {
+        Fixture left;
         Fixture second;
-        if (!second.window) return 2;
+        if (!left.window || !second.window) return 2;
         const QRect leftTarget(0, 100, 600, 400);
         const QRect rightTarget(612, 100, 600, 400);
-        service.arrangeWindows(fixture.id(), second.id(), leftTarget, rightTarget);
+        service.arrangeWindows(left.id(), second.id(), leftTarget, rightTarget);
         check(until([&] { return results.size() == 2; }),
               "批量摆位恰好回报两条结果（先左后右）");
         if (results.size() == 2) {
-            check(results[0].window == fixture.id() && results[0].success,
+            check(results[0].window == left.id() && results[0].success,
                   "第一条结果属于左窗且成功");
             check(results[1].window == second.id() && results[1].success,
                   "第二条结果属于右窗且成功");
         }
-        check(matches(fixture.window, leftTarget), "左窗真的被摆到目标矩形");
+        check(matches(left.window, leftTarget), "左窗真的被摆到目标矩形");
         check(matches(second.window, rightTarget), "右窗真的被摆到目标矩形（不再被命令占用挡掉）");
     }
 
     // 忙碌时：批量入口立即给两条失败结果（契约数量不能少，否则界面的聚合器
     // 会停在"排列中"），先前的单窗命令照常执行。
     results.clear();
-    fixture.behavior.delay = 700;
-    service.placeWindow(fixture.id(), QRect(70, 80, 460, 350));
-    service.arrangeWindows(fixture.id(), fixture.id() + 1,
-                           QRect(0, 0, 10, 10), QRect(0, 0, 10, 10));
-    check(results.size() == 2 && !results[0].success && !results[1].success
-          && results[0].window == fixture.id() && results[1].window == fixture.id() + 1,
-          "忙碌时批量摆位立即给出两条带窗口标识的失败结果");
-    check(until([&] { return matches(fixture.window, QRect(70, 80, 460, 350)); }),
-          "忙碌场景里先前的单窗命令照常执行");
-    fixture.behavior.delay = 0;
+    {
+        Fixture busy;
+        if (!busy.window) return 2;
+        busy.behavior.delay = 700;
+        service.placeWindow(busy.id(), QRect(70, 80, 460, 350));
+        service.arrangeWindows(busy.id(), busy.id() + 1,
+                               QRect(0, 0, 10, 10), QRect(0, 0, 10, 10));
+        check(results.size() == 2 && !results[0].success && !results[1].success
+              && results[0].window == busy.id() && results[1].window == busy.id() + 1,
+              "忙碌时批量摆位立即给出两条带窗口标识的失败结果");
+        check(until([&] { return matches(busy.window, QRect(70, 80, 460, 350)); }),
+              "忙碌场景里先前的单窗命令照常执行");
+    }
 
     // 单窗被拒：另一窗照常摆位，两条结果一条失败一条成功。
     results.clear();
     {
+        Fixture left;
         Fixture second;
-        if (!second.window) return 2;
-        fixture.behavior.reject = true;
-        service.arrangeWindows(fixture.id(), second.id(),
+        if (!left.window || !second.window) return 2;
+        left.behavior.reject = true;
+        service.arrangeWindows(left.id(), second.id(),
                                QRect(0, 100, 600, 400), QRect(612, 100, 600, 400));
         check(until([&] { return results.size() == 2; }), "单窗被拒时仍恰好两条结果");
         if (results.size() == 2) {
@@ -201,7 +208,6 @@ int main(int argc, char** argv) {
         }
         check(matches(second.window, QRect(612, 100, 600, 400)),
               "左窗被拒时右窗仍被摆位");
-        fixture.behavior.reject = false;
     }
 
     results.clear();
