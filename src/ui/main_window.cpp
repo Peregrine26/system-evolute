@@ -8,7 +8,6 @@
 #include <QEasingCurve>
 #include <QGraphicsBlurEffect>
 #include <QGraphicsOpacityEffect>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -18,6 +17,7 @@
 #include <QResizeEvent>
 #include <QShortcut>
 #include <QShowEvent>
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
 
@@ -268,10 +268,23 @@ void MainWindow::connectService() {
                         m_failures.insert(result.window, result.message);
                     }
                 }
+                // 排列批次进行中：先攒着，两条到齐再统一写状态条。
+                // 逐条直接写的话，第二条会盖掉第一条——第一窗失败就看不见了。
+                if (m_arrangePending > 0) {
+                    m_arrangeResults.push_back(result);
+                    --m_arrangePending;
+                    if (m_arrangePending == 0) {
+                        finishArrange();
+                    }
+                    return;
+                }
                 setStatus(result.message, !result.success);
             });
 
-    connect(m_cards, &CardStack::windowClicked, this, &MainWindow::onCardClicked);
+    connect(m_cards, &CardStack::windowClicked, this,
+            [this](WindowId id, Qt::KeyboardModifiers modifiers) {
+                onCardClicked(id, modifiers);
+            });
     // 双击不再触发任何特殊行为（Task View 改由右键触发）。
     connect(m_cards, &CardStack::windowContextMenu, this, [this](WindowId id) {
         if (id != 0) {
@@ -416,12 +429,12 @@ void MainWindow::showSelection(bool animate) {
     fade->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
-void MainWindow::onCardClicked(WindowId id) {
+void MainWindow::onCardClicked(WindowId id, Qt::KeyboardModifiers modifiers) {
     if (id == 0) {
         return;
     }
-    // Ctrl+点击：选/取消第二个窗口（两窗排列）
-    if (QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier) {
+    // Ctrl+点击：选/取消第二个窗口（两窗排列）。修饰键来自鼠标事件本身。
+    if (modifiers & Qt::ControlModifier) {
         if (id == m_selected) {
             setStatus(QStringLiteral("第二个窗口不能和第一个相同。"), true);
             return;
@@ -463,8 +476,12 @@ void MainWindow::onActivate() {
     m_service->activateWindow(m_selected);
 }
 
-// M3：确认两窗左右排列。用 computeLayout 算位置，逐窗 placeWindow。
+// M3：确认两窗左右排列。用 computeLayout 算位置，一次批量交给服务。
 void MainWindow::onArrange() {
+    if (m_arrangePending > 0) {
+        setStatus(QStringLiteral("上一批排列还在核对，请稍等。"), true);
+        return;
+    }
     if (m_selected == 0 || m_secondSelected == 0) {
         setStatus(QStringLiteral("先选两个窗口（Ctrl+点第二个），再排列。"), true);
         return;
@@ -476,10 +493,54 @@ void MainWindow::onArrange() {
         setStatus(err.isEmpty() ? QStringLiteral("排列空间不足。") : err, true);
         return;
     }
-    // 逐窗移动：先左后右。结果由 operationFinished 逐窗报告。
-    m_service->placeWindow(m_selected, out[0]);
-    m_service->placeWindow(m_secondSelected, out[1]);
-    setStatus(QStringLiteral("已发送排列请求。"));
+    // 批量入口：真实服务在同一个工作线程里顺序摆两窗，
+    // 背靠背调两次 placeWindow 会让第二次撞上"上一项操作仍在核对"。
+    // 按钮先禁用：排列核对期间再点一次只会制造第二个批次，状态条说不清。
+    m_arrangePending = 2;
+    m_arrangeResults.clear();
+    const auto titleOf = [this](WindowId id) {
+        if (const WindowItem* window = findWindow(id)) {
+            return window->title.isEmpty() ? window->processName : window->title;
+        }
+        return QStringLiteral("已选窗口");
+    };
+    m_arrangeLeftName = titleOf(m_selected);
+    m_arrangeRightName = titleOf(m_secondSelected);
+    m_arrangeBtn->setEnabled(false);
+    m_equalBtn->setEnabled(false);
+    m_masterBtn->setEnabled(false);
+    m_service->arrangeWindows(m_selected, m_secondSelected, out[0], out[1]);
+}
+
+// 两窗结果到齐：聚合写状态条，恢复按钮。M3 要求"操作失败时指出对应窗口"，
+// 所以失败的一侧要带上标题，而不是一句笼统的"排列失败"。
+void MainWindow::finishArrange() {
+    m_arrangePending = 0;
+    m_arrangeBtn->setEnabled(true);
+    m_equalBtn->setEnabled(true);
+    m_masterBtn->setEnabled(true);
+
+    const auto& first = m_arrangeResults.at(0);
+    const auto& second = m_arrangeResults.at(1);
+    m_arrangeResults.clear();
+
+    if (first.success && second.success) {
+        setStatus(QStringLiteral("两窗已排列完成。"));
+        return;
+    }
+
+    QStringList parts;
+    if (!first.success) {
+        parts << QStringLiteral("「%1」%2").arg(m_arrangeLeftName, first.message);
+    } else {
+        parts << QStringLiteral("「%1」已排列到左侧。").arg(m_arrangeLeftName);
+    }
+    if (!second.success) {
+        parts << QStringLiteral("「%1」%2").arg(m_arrangeRightName, second.message);
+    } else {
+        parts << QStringLiteral("「%1」已排列到右侧。").arg(m_arrangeRightName);
+    }
+    setStatus(parts.join(QStringLiteral("；")), true);
 }
 
 void MainWindow::updateArrangeToolbar() {

@@ -49,7 +49,7 @@ private:
     void connectService();
 
     void applyWindows();
-    void onCardClicked(WindowId id);
+    void onCardClicked(WindowId id, Qt::KeyboardModifiers modifiers);
     void onCardActivated(WindowId id);  // 双击 = 把真实窗口切到前台
     void onRefresh();
     void onActivate();
@@ -65,6 +65,7 @@ private:
     void setStatus(const QString& text, bool error = false);
     void layoutStatus();
     void updateArrangeToolbar();  // 按选中数量显示/隐藏排列工具条
+    void finishArrange();         // 两窗结果都回来后聚合写状态条、恢复按钮
 
     const WindowItem* findWindow(WindowId id) const;
 
@@ -85,6 +86,15 @@ private:
     QPushButton* m_equalBtn = nullptr;
     QPushButton* m_masterBtn = nullptr;
     QPushButton* m_arrangeBtn = nullptr;
+
+    // 排列批次进行中：还差几条结果 + 已收到的结果。
+    // 服务契约是"恰好两条、先左后右"，界面按这个数量聚合，不猜。
+    int m_arrangePending = 0;
+    QVector<OperationResult> m_arrangeResults;
+    // 发起排列时两个窗口的标题快照：结果回来前列表可能变（窗口被关、被刷新），
+    // 失败提示要用发起时的名字，否则会退化成"已选窗口"这种没法认的称呼。
+    QString m_arrangeLeftName;
+    QString m_arrangeRightName;
 
     bool m_allowHide = false;
     bool m_firstShow = true;

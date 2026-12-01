@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QThread>
 #include <QVector>
 
@@ -341,6 +342,101 @@ int main(int argc, char* argv[]) {
     waitUntil([&] { return settled.elapsed() >= 250; });
     check(hover.isLifted() && hover.cardAt(0)->y() < resting.y(),
           "回位动画结束后不会覆盖提起结果");
+
+    // ---- M3：两窗排列（Ctrl+点第二窗 → 排列条 → 确认排列 → 两条结果聚合）----
+    crossdesk::ui::FakeService arrangeService;
+    crossdesk::ui::MainWindow arrangeWindow(&arrangeService);
+    arrangeWindow.resize(1440, 900);
+    arrangeWindow.show();
+    QCoreApplication::processEvents();
+
+    auto* aStack = arrangeWindow.findChild<crossdesk::ui::CardStack*>(QStringLiteral("cardStack"));
+    auto* aCanvas =
+        arrangeWindow.findChild<crossdesk::ui::LayoutPreview*>(QStringLiteral("screenPreview"));
+    auto* aStatus = arrangeWindow.findChild<QLabel*>(QStringLiteral("statusLabel"));
+    auto* aBar = arrangeWindow.findChild<QWidget*>(QStringLiteral("arrangeBar"));
+    if (!aStack || !aCanvas || !aStatus || !aBar) {
+        std::cout << "FATAL 排列场景的控件缺失\n";
+        return 2;
+    }
+
+    // Ctrl+点第二张卡：第二选中。修饰键随鼠标事件走，不读真实键盘状态。
+    {
+        auto* card = aStack->cardAt(1);
+        const QPoint local(card->width() / 2, qMax(2, card->height() - 20));
+        const QPoint pos = card->mapTo(aStack, local);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(pos), Qt::LeftButton, Qt::LeftButton,
+                          Qt::ControlModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(pos), Qt::LeftButton, Qt::NoButton,
+                            Qt::ControlModifier);
+        QCoreApplication::sendEvent(aStack, &press);
+        QCoreApplication::sendEvent(aStack, &release);
+        QCoreApplication::processEvents();
+    }
+    const auto leftId = arrangeWindow.selectedWindow();
+    const auto rightId = aStack->secondarySelected();
+    check(rightId != 0 && rightId != leftId, "Ctrl+点第二张卡选中第二个窗口");
+    check(aBar->isVisible(), "选了两个窗口后排列工具条出现");
+    check(visiblePaneCount(aCanvas) == 2, "排列预览里是两个窗口块");
+
+    QVector<crossdesk::ui::OperationResult> arrangeResults;
+    QObject::connect(&arrangeService, &crossdesk::ui::CrossDeskService::operationFinished,
+                     [&](const crossdesk::ui::OperationResult& result) {
+                         arrangeResults.push_back(result);
+                     });
+
+    QPushButton* arrangeBtn = nullptr;
+    for (auto* button : aBar->findChildren<QPushButton*>()) {
+        if (button->text() == QStringLiteral("确认排列")) {
+            arrangeBtn = button;
+        }
+    }
+    if (!arrangeBtn) {
+        std::cout << "FATAL 找不到确认排列按钮\n";
+        return 2;
+    }
+    check(arrangeBtn->isEnabled(), "确认排列按钮可用");
+
+    arrangeBtn->click();
+    QCoreApplication::processEvents();
+
+    // 服务契约：恰好两条、先左后右。聚合文案只出现一次汇总。
+    check(arrangeResults.size() == 2, "确认排列恰好回报两条结果");
+    if (arrangeResults.size() == 2) {
+        check(arrangeResults[0].window == leftId && arrangeResults[0].success,
+              "第一条结果属于左窗且成功");
+        check(arrangeResults[1].window == rightId && arrangeResults[1].success,
+              "第二条结果属于右窗且成功");
+    }
+    check(aStatus->text() == QStringLiteral("两窗已排列完成。"), "两窗都成功时状态条是一句汇总");
+    check(arrangeBtn->isEnabled(), "排列完成后按钮恢复可用");
+    {
+        bool placed = false;
+        for (const auto& item : arrangeService.windows()) {
+            if (item.id == leftId && item.hasBounds) {
+                placed = true;
+            }
+        }
+        check(placed, "排列后窗口的目标矩形已写回服务（M3：刷新后能看到最新位置）");
+    }
+
+    // 失败路径：右侧窗口被关掉（不刷新，选中保持），左侧成功、右侧指名失败。
+    QString closedTitle;
+    for (const auto& item : arrangeService.windows()) {
+        if (item.id == rightId) {
+            closedTitle = item.title;
+        }
+    }
+    check(!closedTitle.isEmpty(), "失败路径的窗口标题存在");
+    arrangeService.simulateClose(rightId);
+    arrangeResults.clear();
+    arrangeBtn->click();
+    QCoreApplication::processEvents();
+    check(arrangeResults.size() == 2 && arrangeResults[0].success && !arrangeResults[1].success,
+          "一窗失败一窗成功时仍恰好两条结果");
+    check(aStatus->text().contains(closedTitle), "失败的一侧在状态条里指名道姓");
+    check(aStatus->text().contains(QStringLiteral("已排列到左侧")), "成功的一侧也写进同一条状态");
+    check(arrangeBtn->isEnabled(), "失败的排列结束后按钮同样恢复可用");
 
     std::cout << "\n通过 " << g_passed << " 项，失败 " << g_failed << " 项\n";
     return g_failed == 0 ? 0 : 1;
