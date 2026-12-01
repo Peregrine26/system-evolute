@@ -188,7 +188,11 @@ int main(int argc, char** argv) {
         check(results.size() == 2 && !results[0].success && !results[1].success
               && results[0].window == busy.id() && results[1].window == busy.id() + 1,
               "忙碌时批量摆位立即给出两条带窗口标识的失败结果");
-        check(until([&] { return matches(busy.window, QRect(70, 80, 460, 350)); }),
+        // 等结果真正回报（而不是只等窗口挪到位）：until 先判条件后处理事件，
+        // 若只等 matches，完成信号可能还压在队列里、命令槽未释放，
+        // 下一个用例就会误入忙碌分支。
+        check(until([&] { return results.size() == 1
+                              && matches(busy.window, QRect(70, 80, 460, 350)); }),
               "忙碌场景里先前的单窗命令照常执行");
     }
 
