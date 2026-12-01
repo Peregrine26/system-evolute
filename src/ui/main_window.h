@@ -88,9 +88,12 @@ private:
     QPushButton* m_arrangeBtn = nullptr;
 
     // 排列批次进行中：还差几条结果 + 已收到的结果。
-    // 服务契约是"恰好两条、先左后右"，界面按这个数量聚合，不猜。
+    // 服务契约是"恰好两条、先左后右"；聚合按窗口 id 配对，不按到达顺序猜，
+    // 实现就算乱序回报也不会把名字安错头。数量不对走防御分支，不越界。
     int m_arrangePending = 0;
     QVector<OperationResult> m_arrangeResults;
+    WindowId m_arrangeLeftId = 0;
+    WindowId m_arrangeRightId = 0;
     // 发起排列时两个窗口的标题快照：结果回来前列表可能变（窗口被关、被刷新），
     // 失败提示要用发起时的名字，否则会退化成"已选窗口"这种没法认的称呼。
     QString m_arrangeLeftName;

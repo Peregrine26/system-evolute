@@ -498,6 +498,8 @@ void MainWindow::onArrange() {
     // 按钮先禁用：排列核对期间再点一次只会制造第二个批次，状态条说不清。
     m_arrangePending = 2;
     m_arrangeResults.clear();
+    m_arrangeLeftId = m_selected;
+    m_arrangeRightId = m_secondSelected;
     const auto titleOf = [this](WindowId id) {
         if (const WindowItem* window = findWindow(id)) {
             return window->title.isEmpty() ? window->processName : window->title;
@@ -520,8 +522,26 @@ void MainWindow::finishArrange() {
     m_equalBtn->setEnabled(true);
     m_masterBtn->setEnabled(true);
 
-    const auto& first = m_arrangeResults.at(0);
-    const auto& second = m_arrangeResults.at(1);
+    // 契约是"恰好两条"，但数量不对时宁可报异常也不按错位数据胡说，
+    // 或者拿着空容器去 at(0) 崩掉。
+    if (m_arrangeResults.size() != 2) {
+        setStatus(QStringLiteral("排列结果异常（收到 %1 条），请重试。")
+                      .arg(m_arrangeResults.size()), true);
+        m_arrangeResults.clear();
+        return;
+    }
+    // 按发起时的窗口 id 配对结果，不按到达顺序：契约写的是"先左后右"，
+    // 但聚合不该替实现背书——哪个 id 的结果就是哪个窗口的，乱序也安对名字。
+    const auto resultOf = [this](WindowId id, qsizetype fallback) {
+        for (const auto& result : m_arrangeResults) {
+            if (result.window == id) {
+                return result;
+            }
+        }
+        return m_arrangeResults.at(fallback);
+    };
+    const OperationResult first = resultOf(m_arrangeLeftId, 0);
+    const OperationResult second = resultOf(m_arrangeRightId, 1);
     m_arrangeResults.clear();
 
     if (first.success && second.success) {

@@ -135,7 +135,9 @@ void LiveService::arrangeWindows(WindowId left,
                                  const QRect& rightTarget) {
     if (m_commandPending) {
         // 契约要求恰好两条结果：忙碌时两条都失败，界面的聚合器才不会停在"排列中"。
-        const QString busy = QStringLiteral("上一项窗口操作仍在核对，请稍后重试。");
+        // "未排列："前缀让界面拼出"「窗口名」未排列：上一项……"，两层原因不粘连。
+        const QString busy =
+            QStringLiteral("未排列：上一项窗口操作仍在核对，请稍后重试。");
         emit operationFinished({left, false, busy});
         emit operationFinished({right, false, busy});
         return;

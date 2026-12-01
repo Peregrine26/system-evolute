@@ -438,6 +438,75 @@ int main(int argc, char* argv[]) {
     check(aStatus->text().contains(QStringLiteral("已排列到左侧")), "成功的一侧也写进同一条状态");
     check(arrangeBtn->isEnabled(), "失败的排列结束后按钮同样恢复可用");
 
+    // 契约测试：实现乱序回报（先右后左）时，聚合按窗口 id 安名字，
+    // 不按到达顺序取位置。界面不该替实现背书"先左后右"。
+    {
+        struct Reversed : crossdesk::ui::FakeService {
+            using FakeService::FakeService;
+            void arrangeWindows(WindowId left, WindowId right,
+                                const QRect& leftTarget, const QRect& rightTarget) override {
+                placeWindow(right, rightTarget);  // 故意先右后左
+                placeWindow(left, leftTarget);
+            }
+        } reversed;
+        crossdesk::ui::MainWindow reversedWindow(&reversed);
+        reversedWindow.resize(1440, 900);
+        reversedWindow.show();
+        QCoreApplication::processEvents();
+
+        auto* rStack = reversedWindow.findChild<crossdesk::ui::CardStack*>(
+            QStringLiteral("cardStack"));
+        auto* rStatus = reversedWindow.findChild<QLabel*>(QStringLiteral("statusLabel"));
+        auto* rBar = reversedWindow.findChild<QWidget*>(QStringLiteral("arrangeBar"));
+        if (!rStack || !rStatus || !rBar) {
+            std::cout << "FATAL 乱序契约场景的控件缺失\n";
+            return 2;
+        }
+        const auto leftId = reversedWindow.selectedWindow();
+        auto* card = rStack->cardAt(1);
+        const QPoint local(card->width() / 2, qMax(2, card->height() - 20));
+        const QPoint pos = card->mapTo(rStack, local);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(pos), Qt::LeftButton, Qt::LeftButton,
+                          Qt::ControlModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(pos), Qt::LeftButton, Qt::NoButton,
+                            Qt::ControlModifier);
+        QCoreApplication::sendEvent(rStack, &press);
+        QCoreApplication::sendEvent(rStack, &release);
+        QCoreApplication::processEvents();
+        const auto rightId = rStack->secondarySelected();
+        if (!leftId || rightId == 0 || rightId == leftId) {
+            std::cout << "FATAL 乱序契约场景未选中两个窗口\n";
+            return 2;
+        }
+        QString leftTitle;
+        QString rightTitle;
+        for (const auto& item : reversed.windows()) {
+            const QString name = item.title.isEmpty() ? item.processName : item.title;
+            if (item.id == leftId) leftTitle = name;
+            if (item.id == rightId) rightTitle = name;
+        }
+        if (leftTitle.isEmpty() || rightTitle.isEmpty()) {
+            std::cout << "FATAL 乱序契约场景的窗口标题缺失\n";
+            return 2;
+        }
+
+        // 右窗关掉制造失败：名字才会出现在聚合文案里（双成功只有一句汇总）。
+        reversed.simulateClose(rightId);
+        QPushButton* rBtn = nullptr;
+        for (auto* button : rBar->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("确认排列")) rBtn = button;
+        }
+        if (!rBtn) {
+            std::cout << "FATAL 乱序契约场景找不到确认排列按钮\n";
+            return 2;
+        }
+        rBtn->click();
+        QCoreApplication::processEvents();
+        check(rStatus->text().contains(QStringLiteral("「%1」已排列到左侧").arg(leftTitle)),
+              "乱序回报时成功仍安在左窗名字上，不随到达顺序错位");
+        check(rStatus->text().contains(rightTitle), "乱序回报时失败指名的是右窗");
+    }
+
     std::cout << "\n通过 " << g_passed << " 项，失败 " << g_failed << " 项\n";
     return g_failed == 0 ? 0 : 1;
 }
