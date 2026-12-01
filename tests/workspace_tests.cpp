@@ -184,13 +184,14 @@ void testLifecycleSync() {
     CHECK(manager.workspaceOf(11) == kNoWorkspace);
 
     // 窗口被隐藏（或标题变空白）不再是候选，但归属不动：
-    // 筛选是展示层的事，归属只跟扫描清单。
+    // 筛选是展示层的事，归属只跟扫描清单。注意 11 重现时按规则进了
+    // “当前”工作区（此刻是工作区 2），归属从这里开始守。
     desktop.add(11, L"\u56de\u6765\u4e86");  // 回来了
     manager.sync(desktop.scan(true));
     desktop.hide(11);
     const auto hidden = manager.sync(desktop.scan(true));
     CHECK(hidden.vanished.empty());
-    CHECK(memberOf(manager, 1, 11));
+    CHECK(memberOf(manager, 2, 11));  // 隐藏不丢归属
 }
 
 void testFailurePaths() {
