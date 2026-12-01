@@ -45,7 +45,9 @@ if(CROSSDESK_BUILD_GUI)
         src/ui/main_window.cpp
     )
     target_include_directories(crossdesk_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(crossdesk_ui PUBLIC Qt6::Widgets)
+    # 布局算术的权威在 B 的 core；crossdesk_core 定义在本文件后面，
+    # CMake 生成期解析，允许前向引用。
+    target_link_libraries(crossdesk_ui PUBLIC Qt6::Widgets crossdesk_core)
 
     add_executable(crossdesk WIN32
         src/app/main.cpp

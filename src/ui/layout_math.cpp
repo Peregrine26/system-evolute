@@ -2,7 +2,32 @@
 
 #include <QtMath>
 
+#include "core/window_layout.h"
+
 namespace crossdesk::ui {
+
+namespace {
+
+// QRect 的 right() 是闭区间（left + width - 1），WindowBounds 是半开区间
+// （width == right - left）。换算时左右各差 1，别直接抄 right()/bottom()。
+WindowBounds toBounds(const QRect& area) {
+    return WindowBounds{area.left(), area.top(),
+                        area.left() + area.width(),
+                        area.top() + area.height()};
+}
+
+QRect toRect(const WindowBounds& bounds) {
+    return QRect(bounds.left, bounds.top,
+                 bounds.right - bounds.left,
+                 bounds.bottom - bounds.top);
+}
+
+crossdesk::LayoutMode toCoreMode(LayoutMode mode) {
+    return mode == LayoutMode::Equal ? crossdesk::LayoutMode::Equal5050
+                                     : crossdesk::LayoutMode::Primary6040;
+}
+
+}  // namespace
 
 bool computeLayout(const QRect& workArea,
                    int count,
@@ -26,39 +51,30 @@ bool computeLayout(const QRect& workArea,
         return fail(QStringLiteral("左右排列需要恰好两个窗口。"));
     }
 
+    // 界面门槛（展示层约束，不是算术）：每列至少 320 逻辑像素，再窄就没有
+    // "排列"的意义了。减间距、60:40 取整、余数归右这些算术全部交给
+    // crossdesk_core::computeLayout —— 布局算术的权威在 B 的
+    // src/core/window_layout.cpp（设计文档 §4.1：g=12、余数归右）。
+    // 比例门槛按短板列算：60:40 时右列只有 40%，可用宽度必须让两列都够宽。
     const int spacing = gap < 0 ? 0 : gap;
     const int usable = workArea.width() - spacing;
-
-    // 先判宽度再判比例：否则 60:40 在窄屏上会算出 190 像素的右列，
-    // 用户看到的是"窗口被压成一条"，而不是"这里放不下"。
-    if (usable < 2 * kMinPaneWidth) {
+    const int ratioNeed = (mode == LayoutMode::LeftMaster)
+                              ? static_cast<int>(qCeil(kMinPaneWidth / 0.4))
+                              : 2 * kMinPaneWidth;
+    if (usable < ratioNeed) {
         return fail(QStringLiteral("可用区域只有 %1 像素宽，放不下两个窗口。")
                         .arg(workArea.width()));
     }
 
-    int leftWidth = (mode == LayoutMode::Equal)
-                        ? usable / 2
-                        : qRound(static_cast<qreal>(usable) * 0.6);
-    int rightWidth = usable - leftWidth;
-
-    // 整除误差或四舍五入可能让一侧差几个像素，兜底补齐，保证两列不重叠。
-    if (leftWidth < kMinPaneWidth) {
-        leftWidth = kMinPaneWidth;
-        rightWidth = usable - leftWidth;
-    }
-    if (rightWidth < kMinPaneWidth) {
-        rightWidth = kMinPaneWidth;
-        leftWidth = usable - rightWidth;
-    }
-    if (leftWidth < kMinPaneWidth || rightWidth < kMinPaneWidth) {
-        return fail(QStringLiteral("按当前比例分出的列太窄，放不下两个窗口。"));
+    const crossdesk::LayoutResult result = crossdesk::computeLayout(
+        toBounds(workArea), toCoreMode(mode), spacing);
+    if (!result.ok()) {
+        // core 的失败消息是 UTF-8 中文；按 core 头文件写明的编码契约取用。
+        return fail(QString::fromUtf8(result.message.c_str()));
     }
 
-    const int top = workArea.top();
-    const int height = workArea.height();
-
-    out.push_back(QRect(workArea.left(), top, leftWidth, height));
-    out.push_back(QRect(workArea.left() + leftWidth + spacing, top, rightWidth, height));
+    out.push_back(toRect(result.left));
+    out.push_back(toRect(result.right));
     return true;
 }
 
