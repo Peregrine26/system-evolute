@@ -124,7 +124,7 @@ void scenario2_explorer_and_identity() {
     const std::vector<WindowInfo> real = selectCandidates(realHandles);
     CHECK(real.size() == 2);
     CHECK(real.size() == 2 &&
-          validateSelection(ScanSnapshot{realHandles, true},
+          validateSelection(WindowScanResult{true, realHandles},
                             0x00000000001A0C32u,
                             0x0000000000FF1044u).ok());
 
@@ -141,7 +141,7 @@ void scenario2_explorer_and_identity() {
 void scenario3_selection() {
     section("Scenario 3: same window, closed window, incomplete scan, hidden window");
 
-    ScanSnapshot scan;
+    WindowScanResult scan;
     scan.windows = {
         makeWindow(1, L"无标题 - 记事本", true),
         makeWindow(2, L"浏览器", true),
@@ -168,7 +168,7 @@ void scenario3_selection() {
     std::cout << "    valid pick: " << good.message << "\n";
 
     // The important one: an incomplete scan must not report "closed".
-    ScanSnapshot partial = scan;
+    WindowScanResult partial = scan;
     partial.complete = false;
     partial.windows = {makeWindow(1, L"无标题 - 记事本", true)};
 
@@ -279,7 +279,7 @@ void scenario6_same_result_for_mouse_and_hotkey() {
     CHECK(sameBounds(first.right, again.right));
 
     // Validation keeps no state either.
-    ScanSnapshot scan;
+    WindowScanResult scan;
     scan.windows = {makeWindow(1, L"A", true), makeWindow(2, L"B", true)};
     const SelectionResult s1 = validateSelection(scan, 1, 2);
     const SelectionResult s2 = validateSelection(scan, 1, 2);

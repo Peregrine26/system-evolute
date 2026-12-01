@@ -4,7 +4,7 @@ namespace crossdesk {
 
 namespace {
 
-const WindowInfo* findById(const ScanSnapshot& scan, WindowId id) {
+const WindowInfo* findById(const WindowScanResult& scan, WindowId id) {
     for (const WindowInfo& window : scan.windows) {
         // The handle is the only key. Two windows with the same title, or from
         // the same process, are still two windows.
@@ -31,7 +31,7 @@ std::string describeNotCandidate(const WindowInfo& window) {
 }  // namespace
 
 SelectionResult validateSelection(
-    const ScanSnapshot& latest,
+    const WindowScanResult& latest,
     WindowId first,
     WindowId second
 ) {

@@ -45,15 +45,6 @@ void check(bool ok, const char* what, int line) {
 
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
-// A CHECK variant for assertions that pin a *current* (possibly wrong)
-// behavior rather than a desired one. The macro name is the reminder: when the
-// underlying issue is fixed, every CHECK_CURRENT_KNOWN_BEHAVIOR site MUST be
-// revisited — flip the condition or delete the assertion.
-//
-// Currently used only in scenario 6; see docs/b-core-integration.md §3.
-#define CHECK_CURRENT_KNOWN_BEHAVIOR(cond) \
-    check((cond), "[KNOWN-BEHAVIOR] " #cond, __LINE__)
-
 void section(const char* name) { std::cout << "\n=== " << name << " ===\n"; }
 
 void enableUtf8Console() {
@@ -298,9 +289,8 @@ void scenario3_validation_feeds_executor() {
     const WindowScanResult scan = scanner.scan_with_status();
     const std::vector<WindowInfo> candidates = selectCandidates(scan.windows);
 
-    const ScanSnapshot snapshot{scan.windows, scan.complete};
     const SelectionResult picked = validateSelection(
-        snapshot, candidates[0].native_handle, candidates[1].native_handle);
+        scan, candidates[0].native_handle, candidates[1].native_handle);
     CHECK(picked.ok());
     std::cout << "    selection: " << picked.message << "\n";
 
@@ -384,16 +374,15 @@ void scenario5_incomplete_scan() {
     std::cout << "    windows seen before abort: " << scan.windows.size()
               << ", complete: no\n";
 
-    const ScanSnapshot snapshot{scan.windows, scan.complete};
     const SelectionResult verdict =
-        validateSelection(snapshot, 0x0000000000010A2Cu, 0x0000000000050E33u);
+        validateSelection(scan, 0x0000000000010A2Cu, 0x0000000000050E33u);
     CHECK(verdict.error == SelectionError::ScanIncomplete);
     CHECK(verdict.error != SelectionError::WindowGone);
     std::cout << "    core verdict: " << verdict.message << "\n";
 }
 
-void scenario6_failed_query_still_silent() {
-    section("Scenario 6: a window lost to a failed query still looks closed (KNOWN BUG)");
+void scenario6_failed_query_marks_incomplete() {
+    section("Scenario 6: a failed bounds query is incomplete, never a confirmed close");
 
     std::vector<FakeWindow> windows = desktop();
     const NativeWindowHandle failing = windows[1].handle;  // browser
@@ -403,37 +392,15 @@ void scenario6_failed_query_still_silent() {
     const WindowsWindowScanner scanner(api);
     const WindowScanResult scan = scanner.scan_with_status();
 
-    // -----------------------------------------------------------------------
-    // KNOWN BEHAVIOR (not desired):
-    //   EnumWindows itself succeeded, so `complete` stays true even though the
-    //   browser's get_window_bounds() failed and the scanner silently dropped
-    //   it from the list. The window count is 4 (not 5), and validateSelection
-    //   reports a still-open window as WindowGone.
-    //
-    // Root cause: A's scan_with_status() sets `complete` from the enumeration
-    // return value only; a per-window query failure does not flip it.
-    // See docs/b-core-integration.md §3 for the three-line fix on A's side.
-    // Tracking: #5 (bounds query failure must mark a window scan incomplete).
-    //
-    // When the fix lands (A marks the scan incomplete on per-window failure),
-    // flip the assertions below and drop the KNOWN-BEHAVIOR macro:
-    //   CHECK_CURRENT_KNOWN_BEHAVIOR(scan.complete)
-    //       ->  CHECK(!scan.complete)
-    //   CHECK_CURRENT_KNOWN_BEHAVIOR(scan.windows.size() == 4)
-    //       ->  CHECK(scan.windows.size() == 4)   // window still skipped, count unchanged
-    //   CHECK_CURRENT_KNOWN_BEHAVIOR(verdict.error == SelectionError::WindowGone)
-    //       ->  CHECK(verdict.error == SelectionError::ScanIncomplete)
-    // -----------------------------------------------------------------------
-    CHECK_CURRENT_KNOWN_BEHAVIOR(scan.complete);
-    CHECK_CURRENT_KNOWN_BEHAVIOR(scan.windows.size() == 4);
-
-    const ScanSnapshot snapshot{scan.windows, scan.complete};
+    // Refs #5: enumeration finishes after the failure, but later successful
+    // queries must not overwrite the incomplete status. Keep valid windows.
+    CHECK(!scan.complete);
+    CHECK(scan.windows.size() == 4);
     const SelectionResult verdict =
-        validateSelection(snapshot, 0x0000000000010A2Cu, failing);
-    CHECK_CURRENT_KNOWN_BEHAVIOR(verdict.error == SelectionError::WindowGone);
+        validateSelection(scan, 0x0000000000010A2Cu, failing);
+    CHECK(verdict.error == SelectionError::ScanIncomplete);
     std::cout << "    core verdict: " << verdict.message << "\n";
-    std::cout << "    open issue: `complete` only tracks the enumeration result, so a\n"
-                 "    per-window query failure still turns a live window into 'closed'\n";
+
 }
 
 }  // namespace
@@ -448,7 +415,7 @@ int main() {
     scenario3_validation_feeds_executor();
     scenario4_refused_move_is_reported();
     scenario5_incomplete_scan();
-    scenario6_failed_query_still_silent();
+    scenario6_failed_query_marks_incomplete();
 
     std::cout << "\n----------------------------------------\n";
     std::cout << "checks: " << g_checks << ", failed: " << g_failed << "\n";

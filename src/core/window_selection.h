@@ -46,7 +46,7 @@ struct SelectionResult {
 // Pure function: depends only on the arguments, keeps no previous selection and
 // no global state. Mouse clicks and hotkeys therefore cannot disagree.
 SelectionResult validateSelection(
-    const ScanSnapshot& latest,
+    const WindowScanResult& latest,
     WindowId first,
     WindowId second
 );
