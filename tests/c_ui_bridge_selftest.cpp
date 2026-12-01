@@ -1,8 +1,14 @@
 // Optional compatibility fixture: compile against C's unchanged PR checkout.
+// C's UI headers must come from the pinned fixture checkout, NOT from this
+// tree: once src/ui exists here (C merged into main), a "ui/..." include
+// would resolve to the current UI while the linked fixture objects were
+// compiled from the pinned headers - mixed ABIs segfault at runtime. Bare
+// names resolve only in the fixture ui dir added in CMakeLists, so the
+// fixture stays self-consistent; platform headers still prefer this tree.
 #include "platform/windows/qt_desktop_bridge.h"
-#include "ui/main_window.h"
-#include "ui/preview_widgets.h"
-#include "ui/window_cards.h"
+#include "main_window.h"
+#include "preview_widgets.h"
+#include "window_cards.h"
 
 #include <QApplication>
 #include <QElapsedTimer>

@@ -221,9 +221,14 @@ if(WIN32 AND CROSSDESK_BUILD_GUI AND CROSSDESK_BUILD_SCANNER)
                 target_compile_options(crossdesk_c_ui_fixture PRIVATE /utf-8)
             endif()
             add_executable(crossdesk_c_ui_bridge_selftest tests/c_ui_bridge_selftest.cpp)
-            # Prefer current A headers over the older A copy in C's checkout.
+            # Platform headers prefer this tree (current A over the older A
+            # copy in C's checkout). C's ui headers must come ONLY from the
+            # pinned fixture dir (bare include names): once this tree carries
+            # src/ui (C merged), a "ui/..." include would mix the current UI's
+            # ABI with fixture objects and segfault at runtime.
             target_include_directories(crossdesk_c_ui_bridge_selftest BEFORE PRIVATE
-                "${CMAKE_CURRENT_SOURCE_DIR}/src")
+                "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                "${crossdesk_c_ui}")
             target_link_libraries(crossdesk_c_ui_bridge_selftest PRIVATE
                 crossdesk_c_ui_fixture crossdesk_qt_platform)
             add_test(NAME c_ui_bridge_mapping_test COMMAND crossdesk_c_ui_bridge_selftest)
