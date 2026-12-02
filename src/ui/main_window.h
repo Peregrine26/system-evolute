@@ -12,6 +12,7 @@ class QGraphicsOpacityEffect;
 class QLabel;
 class QPushButton;
 class QShowEvent;
+class QTimer;
 
 namespace crossdesk::ui {
 
@@ -66,6 +67,7 @@ private:
     void layoutStatus();
     void updateArrangeToolbar();  // 按选中数量显示/隐藏排列工具条
     void finishArrange();         // 两窗结果都回来后聚合写状态条、恢复按钮
+    void onArrangeTimeout();      // 服务违约兜底：两窗结果一直没回来时恢复界面
 
     const WindowItem* findWindow(WindowId id) const;
 
@@ -86,6 +88,9 @@ private:
     QPushButton* m_equalBtn = nullptr;
     QPushButton* m_masterBtn = nullptr;
     QPushButton* m_arrangeBtn = nullptr;
+    // 批次超时兜底：服务契约是"恰好两条结果"，但契约靠实现自觉，
+    // 违约时按钮不能永久禁用、状态条不能永远停在"排列中"。
+    QTimer* m_arrangeTimeoutTimer = nullptr;
 
     // 排列批次进行中：还差几条结果 + 已收到的结果。
     // 服务契约是"恰好两条、先左后右"；聚合按窗口 id 配对，不按到达顺序猜，

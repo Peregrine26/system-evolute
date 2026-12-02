@@ -507,6 +507,61 @@ int main(int argc, char* argv[]) {
         check(rStatus->text().contains(rightTitle), "乱序回报时失败指名的是右窗");
     }
 
+    // 回归测试（评审 P2）：批次进行中混进不属于本批次的结果——
+    // 仿 Ctrl+R 刷新扫描失败发出的 window==0 失败条——不能占用批次名额，
+    // 否则批次提前完结，真正的汇总会被迟到的单窗消息覆盖。
+    {
+        struct NoisyBatch : crossdesk::ui::FakeService {
+            using FakeService::FakeService;
+            void arrangeWindows(crossdesk::ui::WindowId left, crossdesk::ui::WindowId right,
+                                const QRect& leftTarget, const QRect& rightTarget) override {
+                emit operationFinished({0, false, QStringLiteral("扫描失败。")});
+                placeWindow(left, leftTarget);
+                placeWindow(right, rightTarget);
+            }
+        } noisy;
+        crossdesk::ui::MainWindow noisyWindow(&noisy);
+        noisyWindow.resize(1440, 900);
+        noisyWindow.show();
+        QCoreApplication::processEvents();
+
+        auto* nStack = noisyWindow.findChild<crossdesk::ui::CardStack*>(
+            QStringLiteral("cardStack"));
+        auto* nStatus = noisyWindow.findChild<QLabel*>(QStringLiteral("statusLabel"));
+        auto* nBar = noisyWindow.findChild<QWidget*>(QStringLiteral("arrangeBar"));
+        if (!nStack || !nStatus || !nBar) {
+            std::cout << "FATAL 杂散结果场景的控件缺失\n";
+            return 2;
+        }
+        auto* card = nStack->cardAt(1);
+        const QPoint local(card->width() / 2, qMax(2, card->height() - 20));
+        const QPoint pos = card->mapTo(nStack, local);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(pos), Qt::LeftButton, Qt::LeftButton,
+                          Qt::ControlModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(pos), Qt::LeftButton, Qt::NoButton,
+                            Qt::ControlModifier);
+        QCoreApplication::sendEvent(nStack, &press);
+        QCoreApplication::sendEvent(nStack, &release);
+        QCoreApplication::processEvents();
+        if (nStack->secondarySelected() == 0) {
+            std::cout << "FATAL 杂散结果场景未选中两个窗口\n";
+            return 2;
+        }
+        QPushButton* nBtn = nullptr;
+        for (auto* button : nBar->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("确认排列")) nBtn = button;
+        }
+        if (!nBtn) {
+            std::cout << "FATAL 杂散结果场景找不到确认排列按钮\n";
+            return 2;
+        }
+        nBtn->click();
+        QCoreApplication::processEvents();
+        check(nStatus->text() == QStringLiteral("两窗已排列完成。"),
+              "批次中混入 window==0 的杂散结果，汇总仍完整不被单窗消息覆盖");
+        check(nBtn->isEnabled(), "杂散结果不占用名额，按钮正常恢复");
+    }
+
     std::cout << "\n通过 " << g_passed << " 项，失败 " << g_failed << " 项\n";
     return g_failed == 0 ? 0 : 1;
 }

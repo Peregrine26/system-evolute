@@ -133,6 +133,15 @@ void LiveService::arrangeWindows(WindowId left,
                                  WindowId right,
                                  const QRect& leftTarget,
                                  const QRect& rightTarget) {
+    if (left == 0 || right == 0 || left == right) {
+        // 界面正常拦截不了到服务层的无效参数，这里是最后一道防御：
+        // 契约要求恰好两条结果，两条都按失败发，聚合器不会停在"排列中"，
+        // 也不会拿着同一个 id 去配对出一份说不清的消息。
+        const QString invalid = QStringLiteral("未排列：两窗参数无效。");
+        emit operationFinished({left, false, invalid});
+        emit operationFinished({right, false, invalid});
+        return;
+    }
     if (m_commandPending) {
         // 契约要求恰好两条结果：忙碌时两条都失败，界面的聚合器才不会停在"排列中"。
         // "未排列："前缀让界面拼出"「窗口名」未排列：上一项……"，两层原因不粘连。

@@ -243,6 +243,12 @@ void MainWindow::buildUi() {
     outer->addWidget(m_arrangeBar);
     m_arrangeBar->setVisible(false);  // 选了两个窗口才显示
 
+    // 批次超时兜底：正常批次毫秒级回来，10 秒还没回来说明服务违约。
+    m_arrangeTimeoutTimer = new QTimer(this);
+    m_arrangeTimeoutTimer->setSingleShot(true);
+    m_arrangeTimeoutTimer->setInterval(10 * 1000);
+    connect(m_arrangeTimeoutTimer, &QTimer::timeout, this, &MainWindow::onArrangeTimeout);
+
     // ---- 状态：浮在画面左下角，不占布局 ----
     m_statusLabel = new QLabel(this);
     m_statusLabel->setObjectName(QStringLiteral("statusLabel"));
@@ -271,10 +277,16 @@ void MainWindow::connectService() {
                 // 排列批次进行中：先攒着，两条到齐再统一写状态条。
                 // 逐条直接写的话，第二条会盖掉第一条——第一窗失败就看不见了。
                 if (m_arrangePending > 0) {
-                    m_arrangeResults.push_back(result);
-                    --m_arrangePending;
-                    if (m_arrangePending == 0) {
-                        finishArrange();
+                    // 只收属于本批次的结果：批次进行中插进来的其他结果
+                    // （刷新失败的 window==0、定位被忙碌拒绝的单窗失败）不占名额。
+                    // 否则批次会被提前判完结，汇总被迟到的排列结果覆盖，
+                    // 失败提示也可能安错窗口。
+                    if (result.window == m_arrangeLeftId || result.window == m_arrangeRightId) {
+                        m_arrangeResults.push_back(result);
+                        --m_arrangePending;
+                        if (m_arrangePending == 0) {
+                            finishArrange();
+                        }
                     }
                     return;
                 }
@@ -499,8 +511,7 @@ void MainWindow::onArrange() {
     m_arrangePending = 2;
     m_arrangeResults.clear();
     m_arrangeLeftId = m_selected;
-    m_arrangeRightId = m_secondSelected;
-    const auto titleOf = [this](WindowId id) {
+    m_arrangeRightId = m_secondSelected;    const auto titleOf = [this](WindowId id) {
         if (const WindowItem* window = findWindow(id)) {
             return window->title.isEmpty() ? window->processName : window->title;
         }
@@ -511,6 +522,7 @@ void MainWindow::onArrange() {
     m_arrangeBtn->setEnabled(false);
     m_equalBtn->setEnabled(false);
     m_masterBtn->setEnabled(false);
+    m_arrangeTimeoutTimer->start();
     m_service->arrangeWindows(m_selected, m_secondSelected, out[0], out[1]);
 }
 
@@ -518,6 +530,7 @@ void MainWindow::onArrange() {
 // 所以失败的一侧要带上标题，而不是一句笼统的"排列失败"。
 void MainWindow::finishArrange() {
     m_arrangePending = 0;
+    m_arrangeTimeoutTimer->stop();
     m_arrangeBtn->setEnabled(true);
     m_equalBtn->setEnabled(true);
     m_masterBtn->setEnabled(true);
@@ -561,6 +574,21 @@ void MainWindow::finishArrange() {
         parts << QStringLiteral("「%1」已排列到右侧。").arg(m_arrangeRightName);
     }
     setStatus(parts.join(QStringLiteral("；")), true);
+}
+
+// 超时兜底：服务违约（少发或不发结果）时不能让按钮永久禁用、
+// 状态条永远停在"排列中"。迟到的那两条结果照常走单窗路径显示，
+// 用户至少能看见发生了什么，而不是界面无声卡死。
+void MainWindow::onArrangeTimeout() {
+    if (m_arrangePending == 0) {
+        return;
+    }
+    m_arrangePending = 0;
+    m_arrangeResults.clear();
+    m_arrangeBtn->setEnabled(true);
+    m_equalBtn->setEnabled(true);
+    m_masterBtn->setEnabled(true);
+    setStatus(QStringLiteral("排列超时：服务迟迟未回报结果，请刷新后重试。"), true);
 }
 
 void MainWindow::updateArrangeToolbar() {

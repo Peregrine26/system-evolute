@@ -215,6 +215,20 @@ int main(int argc, char** argv) {
               "左窗被拒时右窗仍被摆位");
     }
 
+    // 服务层防御：left==right 不进工作线程，同步补两条失败。契约的"恰好两条"
+    // 不因参数无效而破，界面的聚合器既不会停在"排列中"，也不会真的摆同一个窗。
+    results.clear();
+    {
+        Fixture solo;
+        if (!solo.window) return 2;
+        service.arrangeWindows(solo.id(), solo.id(),
+                               QRect(0, 100, 600, 400), QRect(612, 100, 600, 400));
+        check(results.size() == 2 && !results[0].success && !results[1].success
+              && results[0].window == solo.id() && results[1].window == solo.id(),
+              "left==right 时同步补两条带窗口标识的失败结果");
+        check(!solo.behavior.entered.load(), "无效参数不会真的执行摆位");
+    }
+
     results.clear();
     service.activateWindow(0);
     check(until([&] { return !results.isEmpty(); }) && !results.last().success,
