@@ -31,6 +31,23 @@ public:
     virtual void activateWindow(WindowId window) = 0;
     virtual void placeWindow(WindowId window, const QRect& target) = 0;
 
+    // M3：一次请求把两个窗口分别摆到左右目标矩形。
+    //
+    // 为什么不是"界面调两次 placeWindow"：真实实现里每个命令都要占用工作线程
+    // 并限时回读，两次背靠背的 placeWindow 会让第二次撞上"上一项操作仍在核对"。
+    // 批量入口让实现方自己决定怎么排队——LiveService 在同一个工作线程里顺序
+    // 执行两窗，中间不释放占用，第二窗不会再被自己挡掉。
+    //
+    // 契约：无论成败，实现必须恰好发出两条 operationFinished（先 left 后 right）。
+    // 界面靠这个数量聚合结果；少发一条，状态条就会永远停在"排列中"。
+    virtual void arrangeWindows(WindowId left,
+                                WindowId right,
+                                const QRect& leftTarget,
+                                const QRect& rightTarget) {
+        placeWindow(left, leftTarget);
+        placeWindow(right, rightTarget);
+    }
+
     // 该窗口的预览画面。真实模式下由 A 的 DWM 缩略图注入到卡片控件上，
     // 这个方法返回空；假数据模式下由 FakeService 程序化绘制一张
     // "看起来像这个应用"的图，免得卡片只剩占位条。

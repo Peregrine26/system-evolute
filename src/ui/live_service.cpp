@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QPair>
 #include <QScreen>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
@@ -122,6 +123,66 @@ void LiveService::activateWindow(WindowId window) {
 
 void LiveService::placeWindow(WindowId window, const QRect& target) {
     runCommand(window, target, false);
+}
+
+// M3：两个窗口一次排好。两窗在同一个工作线程里顺序执行——
+// 每个 place() 自带限时回读，第二个窗口不会再被 m_commandPending 挡掉。
+// 整个批次只占用一次命令槽：期间单窗命令照样会被拒绝，这是刻意的，
+// 否则用户在排列进行中又点定位，两个批次会互相穿插、状态条说不清。
+void LiveService::arrangeWindows(WindowId left,
+                                 WindowId right,
+                                 const QRect& leftTarget,
+                                 const QRect& rightTarget) {
+    if (left == 0 || right == 0 || left == right) {
+        // 界面正常拦截不了到服务层的无效参数，这里是最后一道防御：
+        // 契约要求恰好两条结果，两条都按失败发，聚合器不会停在"排列中"，
+        // 也不会拿着同一个 id 去配对出一份说不清的消息。
+        const QString invalid = QStringLiteral("未排列：两窗参数无效。");
+        emit operationFinished({left, false, invalid});
+        emit operationFinished({right, false, invalid});
+        return;
+    }
+    if (m_commandPending) {
+        // 契约要求恰好两条结果：忙碌时两条都失败，界面的聚合器才不会停在"排列中"。
+        // "未排列："前缀让界面拼出"「窗口名」未排列：上一项……"，两层原因不粘连。
+        const QString busy =
+            QStringLiteral("未排列：上一项窗口操作仍在核对，请稍后重试。");
+        emit operationFinished({left, false, busy});
+        emit operationFinished({right, false, busy});
+        return;
+    }
+    m_commandPending = true;
+    auto* watcher = new QFutureWatcher<QPair<OperationResult, OperationResult>>(this);
+    connect(watcher, &QFutureWatcher<QPair<OperationResult, OperationResult>>::finished,
+            this, [this, watcher] {
+        const auto pair = watcher->result();
+        m_commandPending = false;
+        watcher->deleteLater();
+        // 先左后右，与 arrangeWindows 的参数顺序一致；界面按这个顺序聚合。
+        emit operationFinished(pair.first);
+        emit operationFinished(pair.second);
+    });
+    // Capture values only. A deleted service neither waits for a foreign window
+    // nor receives the worker's completion; its child watcher disconnects it.
+    watcher->setFuture(QtConcurrent::run([left, right, leftTarget, rightTarget] {
+        crossdesk::Win32WindowCommands commands;
+        std::wstring error;
+        const bool leftOk = commands.place(static_cast<std::uintptr_t>(left),
+                                           leftTarget.x(), leftTarget.y(),
+                                           leftTarget.width(), leftTarget.height(), &error);
+        OperationResult first{left, leftOk,
+            leftOk ? QStringLiteral("已排列。")
+                   : QStringLiteral("排列失败：%1").arg(fromWide(error))};
+        // 第一窗失败也继续排第二窗：只摆一边比什么都不做更接近用户的意图，
+        // 而且逐窗回报本来就是为了说清"哪一个成了、哪一个没成"。
+        const bool rightOk = commands.place(static_cast<std::uintptr_t>(right),
+                                            rightTarget.x(), rightTarget.y(),
+                                            rightTarget.width(), rightTarget.height(), &error);
+        OperationResult second{right, rightOk,
+            rightOk ? QStringLiteral("已排列。")
+                    : QStringLiteral("排列失败：%1").arg(fromWide(error))};
+        return qMakePair(first, second);
+    }));
 }
 
 void LiveService::runCommand(WindowId window, const QRect& target, bool activate) {
