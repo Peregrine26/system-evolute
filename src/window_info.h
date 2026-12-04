@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace crossdesk {
 
@@ -22,6 +23,14 @@ struct WindowInfo {
     WindowBounds bounds;
     bool visible = false;
     bool minimized = false;
+};
+
+// Shared by the scanner and the platform-neutral core. False includes an
+// aborted enumeration or a per-window bounds query failure; absence is then
+// inconclusive and must never be presented as a confirmed closed window.
+struct WindowScanResult {
+    bool complete = false;
+    std::vector<WindowInfo> windows;
 };
 
 }  // namespace crossdesk
