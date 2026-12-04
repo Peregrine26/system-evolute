@@ -656,7 +656,9 @@ void CardStack::mouseReleaseEvent(QMouseEvent* event) {
         relayout(true);  // 平铺：拖出来松手后滑回原来的位置
     }
 
-    emit windowClicked(id);
+    // 修饰键随事件走：Ctrl+点的判断不能读全局键盘状态（合成事件、
+    // 远程桌面下 queryKeyboardModifiers 不可靠），信号里带上才可测。
+    emit windowClicked(id, event->modifiers());
 }
 
 }  // namespace crossdesk::ui

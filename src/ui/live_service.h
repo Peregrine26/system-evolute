@@ -31,6 +31,10 @@ public:
     void refresh() override;
     void activateWindow(WindowId window) override;
     void placeWindow(WindowId window, const QRect& target) override;
+    void arrangeWindows(WindowId left,
+                        WindowId right,
+                        const QRect& leftTarget,
+                        const QRect& rightTarget) override;
 
 private:
     QVector<WindowItem> m_windows;

@@ -105,7 +105,7 @@ public:
     WindowId topWindow() const { return m_cards.isEmpty() ? 0 : m_cards.first()->windowId(); }
 
 signals:
-    void windowClicked(WindowId id);
+    void windowClicked(WindowId id, Qt::KeyboardModifiers modifiers);
     void windowActivated(WindowId id);  // 双击：把真实窗口切到前台
     void windowContextMenu(WindowId id);  // 右键：展开 Task View
 
